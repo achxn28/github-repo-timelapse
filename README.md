@@ -23,6 +23,8 @@ Drag the timeline or use its arrow keys to seek. Play advances by commit, with o
 
 The Go API listens on loopback port 8080. Next.js forwards its same-origin `/api` requests there. Set `TIMELAPSE_API_ORIGIN` before starting Next.js if you change the API port with `-port`. The API processes one analysis at a time and retains the four most recent jobs in memory. Restarting the API clears those jobs.
 
+The API requests a snapshot every 50 commits by default. Run `go run ./cmd/timelapse-api -snapshot-interval 100` to change that interval, or use `-snapshot-interval 0` to replay from the root.
+
 The [OpenAPI specification](docs/openapi.yaml) covers job submission and polling, repository metadata, paginated commits, commit changes, reconstructed trees, and history statistics. API commit indices start at 0. The web app and CLI show commit numbers starting at 1. JSON replaces invalid UTF-8 bytes with the Unicode replacement character. Use the CLI if you need to inspect the original escaped path bytes.
 
 ## Run the CLI
@@ -43,7 +45,7 @@ The default view shows the latest commit, its file changes, and the directory tr
 - `internal/gitstore` validates GitHub inputs and acquires a temporary bare repository. It uses Git CLI subprocesses with explicit arguments, isolated configuration, and context deadlines. It pins the default branch tip and deletes the temporary clone when analysis ends.
 - Extraction walks the default branch's first-parent chain from root to tip. Each delta compares a commit with its first parent, so work from a merged branch enters the timeline at the merge. Git identifies renames heuristically. Blob sizes are measured in bytes, and repeated blob IDs share metadata.
 - `internal/model` contains the data types and language mappings. Known filenames and extensions classify text files. The binary check looks for a NUL byte in the first 8,000 bytes. Symlinks contribute their stored target text's byte size. Submodule references appear as zero-byte leaves.
-- `internal/analysis` applies each delta to a path map and a directory tree. Only affected ancestors are updated. Empty directories are pruned, and child names are sorted when the tree is exported. Seeking creates a fresh state and replays deltas from the root. Periodic snapshots and persistent caching are scheduled for a later phase.
+- `internal/analysis` applies each delta to a path map and a directory tree. Only affected ancestors are updated. Empty directories are pruned, and child names are sorted when the tree is exported. The API builds private snapshots during its existing pass for history statistics. Each seek copies the closest snapshot at or before the target and applies the remaining deltas. The one-shot CLI replays from the root through the requested commit.
 
 ## Limits
 
@@ -51,6 +53,7 @@ The default view shows the latest commit, its file changes, and the directory tr
 - The default job deadline is five minutes. Cloning has a two-minute ceiling, and subsequent Git commands have a 30-second ceiling. Set a shorter overall deadline with `-timeout`.
 - The temporary clone defaults to 128 MiB on disk. Override it with `-max-clone-bytes`. The directory is checked during cloning and after it finishes. Disk use can briefly exceed the budget between checks.
 - Extraction caps history at 10,000 first-parent commits, 250,000 file changes, and 64 MiB each for commit and diff metadata. Reconstruction caps a state at 10,000 file leaves. Blob contents are streamed and discarded after the binary probe, so large historical blobs still consume I/O.
+- Each prepared history retains at most 80,000 file and directory entries across its snapshots. When necessary, the builder doubles the interval and releases the snapshots between the newly spaced checkpoints. A state too large for the entire snapshot budget is skipped.
 
 ## Verification
 
@@ -74,3 +77,20 @@ One 10-iteration run on macOS arm64 with an Apple M4, Go 1.25.13, and Git 2.55.0
 | Medium, 512 files and 96 commits | 88.85 ms | 89.46 ms | 336.83 µs | 391,824 B |
 
 The runs time each operation independently and exclude fixture creation and cloning. Allocation counts cover Go allocations and exclude Git process memory.
+
+### Snapshot benchmark
+
+```sh
+go test ./internal/analysis -run '^$' -bench '^BenchmarkSnapshots$' -benchmem -benchtime=1s -count=3
+```
+
+Medians from three runs on macOS arm64 with an Apple M4 and Go 1.25.13. The synthetic fixture adds 5,000 files over its first 100 commits, then edits 16 files per commit through commit 1,000. The seek loop cycles through indices in steps of 347.
+
+| Requested interval | Prepare history | Prepare allocations | Seek | Seek allocations | Retained snapshot entries |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Disabled | 8.49 ms | 4.01 MiB/op | 5.69 ms | 3.00 MiB/op | 0 |
+| 50 commits | 15.12 ms | 22.81 MiB/op | 0.74 ms | 1.17 MiB/op | 50,520 across 10 snapshots |
+
+The budget widened the effective interval to 100 for this fixture. The seek benchmark times state reconstruction and excludes Git extraction, JSON encoding, and browser rendering. Allocation figures report total Go allocations per operation. Retained entries count file and directory metadata records.
+
+A loopback HTTP comparison on `rust-lang/mdBook` used 1,516 commits ending at `656301c9210f3efd5f9434f360fff854a01c6ec5`. After analysis completed, both server configurations returned byte-identical state responses at 20 evenly spaced commit indices. Median request time was 1.81 ms with `-snapshot-interval 0` and 0.63 ms with `-snapshot-interval 50`, including JSON and loopback HTTP.

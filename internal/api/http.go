@@ -19,8 +19,10 @@ type Server struct {
 	service *service
 }
 
-func New(ctx context.Context) *Server {
-	return newHandler(ctx, loadRepository)
+func New(ctx context.Context, snapshotInterval int) *Server {
+	return newHandler(ctx, func(ctx context.Context, id gitstore.Identifier, stage func(string)) (*result, error) {
+		return loadRepository(ctx, id, stage, snapshotInterval)
+	})
 }
 
 // Wait waits for analyses to clean up after the HTTP server has stopped.

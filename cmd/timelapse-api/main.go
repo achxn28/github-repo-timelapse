@@ -12,18 +12,23 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/achxn28/github-repo-timelapse/internal/analysis"
 	"github.com/achxn28/github-repo-timelapse/internal/api"
 )
 
 func main() {
 	port := flag.Int("port", 8080, "local HTTP port")
+	interval := flag.Int("snapshot-interval", analysis.DefaultSnapshotInterval, "commits between snapshots (0 disables snapshots)")
 	flag.Parse()
 	if *port < 1 || *port > 65535 {
 		log.Fatal("port must be between 1 and 65535")
 	}
+	if *interval < 0 {
+		log.Fatal("snapshot interval must be nonnegative")
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	handler := api.New(ctx)
+	handler := api.New(ctx, *interval)
 	server := &http.Server{
 		Addr: fmt.Sprintf("127.0.0.1:%d", *port), Handler: handler,
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,

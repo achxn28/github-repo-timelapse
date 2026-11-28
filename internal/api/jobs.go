@@ -47,7 +47,7 @@ type service struct {
 	jobs    map[string]job
 }
 
-func loadRepository(ctx context.Context, id gitstore.Identifier, stage func(string)) (_ *result, err error) {
+func loadRepository(ctx context.Context, id gitstore.Identifier, stage func(string), snapshotInterval int) (_ *result, err error) {
 	repo, err := gitstore.Clone(ctx, id, gitstore.CloneOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("clone repository: %w", err)
@@ -60,11 +60,11 @@ func loadRepository(ctx context.Context, id gitstore.Identifier, stage func(stri
 		return nil, fmt.Errorf("extract history: %w", err)
 	}
 	stage("preparing visualization")
-	stats, err := history.Statistics(ctx)
+	prepared, stats, err := history.Prepare(ctx, snapshotInterval)
 	if err != nil {
 		return nil, fmt.Errorf("reconstruct history: %w", err)
 	}
-	return &result{branch: repo.DefaultBranch(), history: history, stats: stats}, nil
+	return &result{branch: repo.DefaultBranch(), history: prepared, stats: stats}, nil
 }
 
 func (s *service) start(id gitstore.Identifier) (jobStatus, bool) {

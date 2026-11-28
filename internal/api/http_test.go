@@ -43,7 +43,7 @@ func TestAnalysisEndpoints(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	unblock := make(chan struct{})
 	history := fixtureHistory(t)
-	stats, err := history.Statistics(ctx)
+	history, stats, err := history.Prepare(ctx, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
