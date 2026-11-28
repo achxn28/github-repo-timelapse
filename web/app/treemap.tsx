@@ -8,6 +8,29 @@ import type { Directory, FileNode } from "./api";
 
 type Node = { directory: Directory } | { file: FileNode };
 
+const imageExtension = /\.(?:apng|avif|bmp|gif|heic|heif|ico|jpe?g|jxl|png|psd|svgz?|tiff?|webp)$/i;
+
+function isImage(file: FileNode) {
+  return imageExtension.test(file.name);
+}
+
+export function nonImageTotals(directory: Directory) {
+  let count = 0;
+  let size = 0;
+  for (const file of directory.files ?? []) {
+    if (!isImage(file)) {
+      count++;
+      size += file.size;
+    }
+  }
+  for (const child of directory.directories ?? []) {
+    const totals = nonImageTotals(child);
+    count += totals.count;
+    size += totals.size;
+  }
+  return { count, size };
+}
+
 const colors: Record<string, string> = {
   Go: "#72cadc", TypeScript: "#91b9ff", JavaScript: "#dfc281", Python: "#98c6a1",
   Markdown: "#b1bfcf", Rust: "#e4a792", Shell: "#a9bc83", CSS: "#c6a8de",
@@ -24,13 +47,14 @@ export function languageColor(language = "Unclassified") {
 }
 
 export default function Treemap({
-  directory, inspectFile, inspectDirectory, selectedFile, commitHash,
+  directory, inspectFile, inspectDirectory, selectedFile, commitHash, showImages,
 }: {
   directory: Directory;
   inspectFile: (file: FileNode) => void;
   inspectDirectory: (directory: Directory) => void;
   selectedFile?: FileNode;
   commitHash: string;
+  showImages: boolean;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const [{ width, height }, setSize] = useState({ width: 900, height: 520 });
@@ -48,39 +72,44 @@ export default function Treemap({
     if (!directory.size) return [];
     const root = hierarchy<Node>({ directory }, (node) => "directory" in node ? [
       ...(node.directory.directories ?? []).map((directory) => ({ directory })),
-      ...(node.directory.files ?? []).map((file) => ({ file })),
+      ...(node.directory.files ?? []).filter((file) => showImages || !isImage(file)).map((file) => ({ file })),
     ] : undefined)
       .sum((node) => "file" in node ? node.file.size : 0)
       .sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
+    if (!root.value) return [];
     return treemap<Node>().size([width, height]).paddingInner(2)
       .paddingOuter((node) => node.depth === 0 ? 0 : 2)
       .paddingTop((node) => node.depth > 0 ? 18 : 0)(root)
       .descendants().slice(1);
-  }, [directory, width, height]);
+  }, [directory, width, height, showImages]);
 
   const files = useMemo(() => nodes.flatMap((node) => "file" in node.data ? [{
     file: node.data.file, left: node.x0, top: node.y0, width: node.x1 - node.x0, height: node.y1 - node.y0,
   }] : []), [nodes]);
-  const previous = useRef({ path: directory.path, files });
+  const previous = useRef({ path: directory.path, files, showImages });
   const [exits, setExits] = useState<typeof files>([]);
   useLayoutEffect(() => {
     const before = previous.current;
-    previous.current = { path: directory.path, files };
+    previous.current = { path: directory.path, files, showImages };
     const current = new Set(files.map(({ file }) => file.id));
-    const removed = before.path === directory.path ? before.files.filter(({ file }) => !current.has(file.id)) : [];
+    const removed = before.path === directory.path && before.showImages === showImages
+      ? before.files.filter(({ file }) => !current.has(file.id)) : [];
     setExits(removed);
     if (removed.length) {
       const timer = window.setTimeout(() => setExits([]), 190);
       return () => window.clearTimeout(timer);
     }
-  }, [directory.path, files]);
+  }, [directory.path, files, showImages]);
 
   return <div ref={container} className="treemap" aria-label="Repository treemap">
-    {!directory.size && <p className="map-empty">This directory has no files with a positive byte size. Its entries are available in the inspector.</p>}
+    {!nodes.length && <p className="map-empty">
+      {showImages ? "This directory has no files with a positive byte size." : "No non-image files with a positive byte size to display."}
+      {" Its entries are available in the inspector."}
+    </p>}
     {nodes.map((node) => {
       const w = node.x1 - node.x0;
       const h = node.y1 - node.y0;
-      if (w < 1 || h < 1) return null;
+      if (!node.value || w < 1 || h < 1) return null;
       const style: CSSProperties = { left: node.x0, top: node.y0, width: w, height: h };
       if ("directory" in node.data) {
         const dir = node.data.directory;

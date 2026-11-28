@@ -1,11 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { api, bytes, errorText } from "./api";
 import type { Commit, Directory, FileNode, HistoryStatistics, Job, Repository, TreeState } from "./api";
 import { Button } from "../components/ui/button";
-import Treemap from "./treemap";
+import Treemap, { nonImageTotals } from "./treemap";
 import Timeline from "./timeline";
 import Statistics, { ChangeLegend, directoryLanguages, LanguageBreakdown } from "./statistics";
 
@@ -43,6 +43,7 @@ export default function Home() {
   const [statsError, setStatsError] = useState("");
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
+  const [showImages, setShowImages] = useState(true);
   const [trail, setTrail] = useState<Directory[]>([]);
   const [selection, setSelection] = useState<Selection | null>(null);
   const currentRequest = useRef<AbortController | null>(null);
@@ -195,9 +196,14 @@ export default function Home() {
   const commit = activeState?.commit ?? commits.find((commit) => commit.index === commitIndex);
   const directory = state ? trail.at(-1) : undefined;
   const selected = selection ?? (directory ? { directory } : null);
-  const visibleFileCount = directory && state
-    ? (directory === state.tree ? state.fileCount : countFiles(directory))
-    : 0;
+  const mapTotals = useMemo(() => {
+    if (!directory || !state) return { count: 0, size: 0 };
+    if (!showImages) return nonImageTotals(directory);
+    return {
+      count: directory === state.tree ? state.fileCount : countFiles(directory),
+      size: directory.size,
+    };
+  }, [directory, state, showImages]);
 
   return (
     <main className="page">
@@ -276,11 +282,17 @@ export default function Home() {
                     onClick={() => navigate(index)}>{index === 0 ? "root" : part.name}</button>)}
                 </nav>
               </div>
-              <span className="total">{visibleFileCount.toLocaleString()} {visibleFileCount === 1 ? "file" : "files"} · {bytes(directory.size)}</span>
+              <div className="map-options">
+                <label><input type="checkbox" checked={showImages}
+                  onChange={(event) => setShowImages(event.target.checked)} /> Show images</label>
+                <span className="total">{mapTotals.count.toLocaleString()} {mapTotals.count === 1 ? "file" : "files"}
+                  {showImages ? "" : " shown"} · {bytes(mapTotals.size)}</span>
+              </div>
             </div>
             <ChangeLegend counts={state.statistics.changes}/>
             <Treemap directory={directory}
               commitHash={state.commit.hash}
+              showImages={showImages}
               selectedFile={selected && "file" in selected ? selected.file : undefined}
               inspectFile={(file) => setSelection({ file })}
               inspectDirectory={(directory) => setSelection({ directory })} />
