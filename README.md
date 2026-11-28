@@ -21,6 +21,8 @@ Open [the local web app](http://127.0.0.1:3000/) and submit a public GitHub repo
 
 Drag the timeline or use its arrow keys to seek. Play advances by commit, with one second between loaded commits at 1×. You can pause, restart, or choose 0.5×, 2×, and 4×. The treemap highlights changes from the selected commit's first parent and preserves file identity through Git-detected renames. History trends and commit statistics use blob bytes. Recorded authors count distinct recorded names.
 
+Choose **Tree** to watch the repository grow. Trunk width scales with total bytes and is normalized to the largest state in the analysis. Branches grow with their descendant file counts. Up to eight top-level folders get fixed branch positions based on their peak file counts across the history. Root files appear at the crown. Additional folders remain available under **Other folders**. Click a branch or its entry to inspect that folder in the treemap at the same commit.
+
 The Go API listens on loopback port 8080. Next.js forwards its same-origin `/api` requests there. Set `TIMELAPSE_API_ORIGIN` before starting Next.js if you change the API port with `-port`. The API processes one analysis at a time and retains the four most recent jobs in memory. Restarting the API clears those jobs.
 
 The API requests a snapshot every 50 commits by default. Run `go run ./cmd/timelapse-api -snapshot-interval 100` to change that interval, or use `-snapshot-interval 0` to replay from the root.

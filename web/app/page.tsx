@@ -2,22 +2,18 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { api, bytes, errorText } from "./api";
+import { api, bytes, countFiles, errorText } from "./api";
 import type { Commit, Directory, FileNode, HistoryStatistics, Job, Repository, TreeState } from "./api";
 import { Button } from "../components/ui/button";
 import Treemap, { nonImageTotals } from "./treemap";
 import Timeline from "./timeline";
+import RepositoryTree from "./repository-tree";
 import Statistics, { ChangeLegend, directoryLanguages, LanguageBreakdown } from "./statistics";
 
 const pageSize = 25;
 const examples = ["octocat/Hello-World", "golang/example", "sindresorhus/slugify"];
 
 type Selection = { directory: Directory } | { file: FileNode };
-
-function countFiles(dir: Directory): number {
-  return (dir.files?.length ?? 0) + (dir.directories ?? [])
-    .reduce((total, child) => total + countFiles(child), 0);
-}
 
 function restoreTrail(root: Directory, previous: Directory[]) {
   const trail = [root];
@@ -44,9 +40,11 @@ export default function Home() {
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [showImages, setShowImages] = useState(true);
+  const [view, setView] = useState<"treemap" | "tree">("treemap");
   const [trail, setTrail] = useState<Directory[]>([]);
   const [selection, setSelection] = useState<Selection | null>(null);
   const currentRequest = useRef<AbortController | null>(null);
+  const mapHeading = useRef<HTMLHeadingElement>(null);
   const offset = Math.floor(commitIndex / pageSize) * pageSize;
 
   useEffect(() => () => currentRequest.current?.abort(), []);
@@ -192,6 +190,15 @@ export default function Home() {
     }
   }
 
+  function openTreeBranch(directory: Directory) {
+    if (!state) return;
+    setPlaying(false);
+    setTrail(directory === state.tree ? [state.tree] : [state.tree, directory]);
+    setSelection({ directory });
+    setView("treemap");
+    requestAnimationFrame(() => mapHeading.current?.focus({ preventScroll: true }));
+  }
+
   const activeState = state?.index === commitIndex ? state : null;
   const commit = activeState?.commit ?? commits.find((commit) => commit.index === commitIndex);
   const directory = state ? trail.at(-1) : undefined;
@@ -270,11 +277,23 @@ export default function Home() {
           </details> : <strong>{commit.message.trim() || "(no message)"}</strong>}
         </div>}
         {stateError && <p className="error" role="alert">{stateError}</p>}
-        {state && directory && <div className="visualization" aria-busy={!activeState && !stateError}>
+        {state && <div className="view-controls" role="group" aria-label="Visualization">
+          <button type="button" aria-pressed={view === "treemap"} onClick={() => setView("treemap")}>Treemap</button>
+          <button type="button" aria-pressed={view === "tree"} onClick={() => setView("tree")}>Tree</button>
+        </div>}
+        {state && view === "tree" && <div aria-busy={!activeState && !stateError}>
+          {historyStats?.treeBranches ? <RepositoryTree state={state} history={historyStats} openDirectory={openTreeBranch}/>
+            : <p className="loading panel" role="status">
+              {statsError ? "Tree view could not load the branch history."
+                : historyStats ? "Restart the Go API and analyze the repository again to load branch history."
+                : "Loading branch history…"}
+            </p>}
+        </div>}
+        {state && directory && view === "treemap" && <div className="visualization" aria-busy={!activeState && !stateError}>
           <section className="map-panel panel" aria-labelledby="map-heading">
             <div className="panel-head">
               <div>
-                <h3 id="map-heading">File treemap</h3>
+                <h3 id="map-heading" ref={mapHeading} tabIndex={-1}>File treemap</h3>
                 <nav className="breadcrumbs" aria-label="Repository path">
                   {trail.map((part, index) => <button type="button" key={index}
                     aria-label={index === 0 ? "root" : part.name}

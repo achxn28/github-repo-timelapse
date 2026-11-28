@@ -245,3 +245,54 @@ label { display: block; margin-bottom: 0.35rem; font-size: 0.875rem; font-weight
   .trends, .statistics { grid-template-columns: 1fr; }
   .timeline-controls h3 { width: 100%; }
 }
+
+.view-controls { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.7rem; }
+.view-controls button { min-width: 5rem; font-size: 0.875rem; }
+.view-controls button[aria-pressed="true"] { color: #10242a; background: var(--accent); border-color: var(--accent); font-weight: 650; }
+.growth-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(14rem, 22%); gap: 0.75rem; margin-top: 0.65rem; }
+.growth-panel { padding: 0.75rem; min-width: 0; }
+.growth-panel .panel-head p { margin: 0.15rem 0 0; color: var(--muted); font-size: 0.875rem; }
+.growth-canvas {
+  position: relative;
+  border-radius: 4px;
+  background: radial-gradient(ellipse at 50% 63%, #233c33 0%, #172821 44%, #0d1818 83%);
+}
+.growth-canvas canvas { display: block; width: 100%; aspect-ratio: 720 / 390; }
+.growth-canvas canvas[data-interactive="true"] { cursor: pointer; }
+.growth-caption {
+  position: absolute;
+  bottom: 0.35rem;
+  inset-inline: 0.35rem;
+  margin: 0;
+  text-align: center;
+  color: var(--text);
+  font: 0.875rem var(--mono);
+  pointer-events: none;
+  overflow-wrap: anywhere;
+}
+.tree-branches { padding: 0.85rem; min-width: 0; }
+.tree-branches h3 { margin: 0; font-weight: 650; font-size: 1rem; }
+.tree-branches ul { list-style: none; margin: 0.4rem 0 0; padding: 0; }
+.tree-branches li + li { border-top: 1px solid var(--border); }
+.tree-branches button {
+  display: grid;
+  grid-template-columns: 0.65rem minmax(0, 1fr) max-content;
+  width: 100%;
+  align-items: start;
+  gap: 0.45rem;
+  border-color: transparent;
+  text-align: left;
+  padding: 0.45rem 0.3rem;
+  overflow-wrap: anywhere;
+  font: 0.835rem/1.45 var(--mono);
+}
+.tree-branches button[data-hovered="true"] { background: var(--surface-hover); }
+.tree-branches button i { width: 0.55rem; height: 0.55rem; border-radius: 50%; margin-top: 0.25rem; background: var(--border); }
+.tree-branches button small { display: block; }
+.tree-branches button small, .tree-branches button > span:last-child { color: var(--muted); font-size: 0.79rem; }
+.tree-branches details { margin-top: 0.5rem; border-top: 1px solid var(--border); padding-top: 0.4rem; }
+.tree-branches summary { cursor: pointer; font-size: 0.875rem; }
+.tree-branches details ul { max-height: 17rem; overflow: auto; }
+@media (max-width: 770px) {
+  .growth-layout { grid-template-columns: 1fr; }
+}
