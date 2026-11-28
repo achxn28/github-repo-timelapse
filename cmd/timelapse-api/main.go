@@ -1,0 +1,52 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/achxn28/github-repo-timelapse/internal/api"
+)
+
+func main() {
+	port := flag.Int("port", 8080, "local HTTP port")
+	flag.Parse()
+	if *port < 1 || *port > 65535 {
+		log.Fatal("port must be between 1 and 65535")
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	handler := api.New(ctx)
+	server := &http.Server{
+		Addr: fmt.Sprintf("127.0.0.1:%d", *port), Handler: handler,
+		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
+		WriteTimeout: 30 * time.Second, IdleTimeout: time.Minute,
+	}
+	stopped := make(chan error, 1)
+	go func() {
+		log.Printf("timelapse API listening on http://%s", server.Addr)
+		stopped <- server.ListenAndServe()
+	}()
+
+	select {
+	case err := <-stopped:
+		if !errors.Is(err, http.ErrServerClosed) {
+			log.Fatal(err)
+		}
+	case <-ctx.Done():
+		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := server.Shutdown(shutdown); err != nil {
+			log.Print(err)
+			_ = server.Close()
+		}
+	}
+	handler.Wait()
+}

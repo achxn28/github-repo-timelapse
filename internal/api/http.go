@@ -1,0 +1,229 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"mime"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/achxn28/github-repo-timelapse/internal/gitstore"
+	"github.com/achxn28/github-repo-timelapse/internal/model"
+)
+
+type Server struct {
+	http.Handler
+	service *service
+}
+
+func New(ctx context.Context) *Server {
+	return newHandler(ctx, loadRepository)
+}
+
+// Wait waits for analyses to clean up after the HTTP server has stopped.
+func (s *Server) Wait() {
+	s.service.workers.Wait()
+}
+
+func newHandler(ctx context.Context, load loader) *Server {
+	service := &service{ctx: ctx, load: load, jobs: make(map[string]job)}
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /repositories/analyze", service.analyze)
+	mux.HandleFunc("GET /jobs/{job_id}", service.status)
+	mux.HandleFunc("GET /repositories/{analysis_id}", service.metadata)
+	mux.HandleFunc("GET /repositories/{analysis_id}/commits", service.commits)
+	mux.HandleFunc("GET /repositories/{analysis_id}/state/{commit_index}", service.state)
+	mux.HandleFunc("GET /repositories/{analysis_id}/commits/{commit_index}/changes", service.changes)
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		mux.ServeHTTP(w, r)
+	})
+	return &Server{Handler: handler, service: service}
+}
+
+func (s *service) analyze(w http.ResponseWriter, r *http.Request) {
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
+		writeError(w, http.StatusUnsupportedMediaType, "Use a Content-Type of application/json.")
+		return
+	}
+	var request struct {
+		Repository string `json:"repository"`
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&request); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeError(w, http.StatusRequestEntityTooLarge, "Request body exceeds 4096 bytes.")
+			return
+		}
+		writeError(w, http.StatusBadRequest, "Provide a JSON object with a repository string.")
+		return
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeError(w, http.StatusRequestEntityTooLarge, "Request body exceeds 4096 bytes.")
+			return
+		}
+		writeError(w, http.StatusBadRequest, "Provide exactly one JSON object.")
+		return
+	}
+	id, err := gitstore.ParseIdentifier(request.Repository)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	status, ok := s.start(id)
+	if !ok {
+		w.Header().Set("Retry-After", "2")
+		writeError(w, http.StatusTooManyRequests, "An analysis is already running. Try again shortly.")
+		return
+	}
+	w.Header().Set("Location", "/jobs/"+status.ID)
+	writeJSON(w, http.StatusAccepted, status)
+}
+
+func (s *service) status(w http.ResponseWriter, r *http.Request) {
+	entry, ok := s.get(r.PathValue("job_id"))
+	if !ok {
+		writeError(w, http.StatusNotFound, "Analysis job was not found.")
+		return
+	}
+	writeJSON(w, http.StatusOK, entry.status)
+}
+
+func (s *service) completed(w http.ResponseWriter, r *http.Request) (job, bool) {
+	entry, ok := s.get(r.PathValue("analysis_id"))
+	if !ok || entry.result == nil {
+		writeError(w, http.StatusNotFound, "Completed analysis was not found.")
+		return job{}, false
+	}
+	return entry, true
+}
+
+func (s *service) metadata(w http.ResponseWriter, r *http.Request) {
+	entry, ok := s.completed(w, r)
+	if !ok {
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"analysisId": entry.status.AnalysisID, "repository": entry.status.Repository,
+		"branch": entry.result.branch, "commitCount": entry.result.history.Len(),
+	})
+}
+
+type commitSummary struct {
+	Index      int       `json:"index"`
+	Hash       string    `json:"hash"`
+	ParentHash string    `json:"parentHash"`
+	Author     string    `json:"author"`
+	AuthoredAt time.Time `json:"authoredAt"`
+	Message    string    `json:"message"`
+}
+
+func summary(index int, commit model.Commit) commitSummary {
+	return commitSummary{
+		Index: index, Hash: commit.Hash, ParentHash: commit.ParentHash,
+		Author: commit.Author, AuthoredAt: commit.AuthoredAt, Message: commit.Message,
+	}
+}
+
+func queryInt(r *http.Request, key string, fallback int) (int, error) {
+	values, present := r.URL.Query()[key]
+	if !present {
+		return fallback, nil
+	}
+	if len(values) != 1 {
+		return 0, errors.New("duplicate query parameter")
+	}
+	return strconv.Atoi(values[0])
+}
+
+func (s *service) commits(w http.ResponseWriter, r *http.Request) {
+	entry, ok := s.completed(w, r)
+	if !ok {
+		return
+	}
+	offset, offsetErr := queryInt(r, "offset", 0)
+	limit, limitErr := queryInt(r, "limit", 25)
+	if offsetErr != nil || limitErr != nil || offset < 0 || limit < 1 || limit > 100 {
+		writeError(w, http.StatusBadRequest, "Use a nonnegative offset and a limit between 1 and 100.")
+		return
+	}
+	history := entry.result.history
+	items := make([]commitSummary, 0, limit)
+	for i := offset; i < history.Len() && len(items) < limit; i++ {
+		commit, err := history.CommitMetadata(i)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "Could not load commit metadata.")
+			return
+		}
+		items = append(items, summary(i, commit))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"commits": items, "offset": offset, "total": history.Len()})
+}
+
+func commitIndex(w http.ResponseWriter, r *http.Request, length int) (int, bool) {
+	index, err := strconv.Atoi(r.PathValue("commit_index"))
+	if err != nil || index < 0 {
+		writeError(w, http.StatusBadRequest, "Commit index must be a nonnegative integer.")
+		return 0, false
+	}
+	if index >= length {
+		writeError(w, http.StatusNotFound, "Commit index is outside this history.")
+		return 0, false
+	}
+	return index, true
+}
+
+func (s *service) state(w http.ResponseWriter, r *http.Request) {
+	entry, ok := s.completed(w, r)
+	if !ok {
+		return
+	}
+	index, ok := commitIndex(w, r, entry.result.history.Len())
+	if !ok {
+		return
+	}
+	state, err := entry.result.history.StateAt(r.Context(), index)
+	if err != nil {
+		if r.Context().Err() == nil {
+			writeError(w, http.StatusUnprocessableEntity, "Could not reconstruct this commit within the analysis limits.")
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"index": index, "fileCount": state.FileCount(), "tree": state.Tree()})
+}
+
+func (s *service) changes(w http.ResponseWriter, r *http.Request) {
+	entry, ok := s.completed(w, r)
+	if !ok {
+		return
+	}
+	index, ok := commitIndex(w, r, entry.result.history.Len())
+	if !ok {
+		return
+	}
+	commit, err := entry.result.history.Commit(index)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Could not load commit changes.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"commit": summary(index, commit), "changes": commit.Changes})
+}
+
+func writeError(w http.ResponseWriter, status int, message string) {
+	writeJSON(w, status, map[string]string{"error": message})
+}
+
+func writeJSON(w http.ResponseWriter, status int, data any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(data)
+}

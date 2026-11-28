@@ -1,0 +1,142 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/achxn28/github-repo-timelapse/internal/analysis"
+	"github.com/achxn28/github-repo-timelapse/internal/gitstore"
+	"github.com/achxn28/github-repo-timelapse/internal/model"
+)
+
+func request(t *testing.T, handler http.Handler, method, path, body, contentType string, want int) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != want {
+		t.Fatalf("%s %s returned %d, want %d: %s", method, path, rec.Code, want, rec.Body)
+	}
+	return rec
+}
+
+func decode[T any](t *testing.T, recorder *httptest.ResponseRecorder) T {
+	t.Helper()
+	var result T
+	if err := json.Unmarshal(recorder.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	return result
+}
+
+func TestAnalysisEndpoints(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	unblock := make(chan struct{})
+	history := fixtureHistory(t)
+	handler := newHandler(ctx, func(ctx context.Context, id gitstore.Identifier, stage func(string)) (*result, error) {
+		stage("extracting history and file changes")
+		select {
+		case <-unblock:
+			return &result{branch: "trunk", history: history}, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	})
+	defer func() { cancel(); handler.Wait() }()
+
+	const route = "/repositories/analyze"
+	const body = `{"repository":"https://github.com/Owner/Repo.git"}`
+	request(t, handler, "POST", route, body, "text/plain", 415)
+	request(t, handler, "POST", route, `{"repository":"file:///tmp/repo"}`, "application/json", 400)
+	request(t, handler, "POST", route, body+body, "application/json", 400)
+	request(t, handler, "POST", route, body+strings.Repeat(" ", 4096), "application/json", 413)
+	rec := request(t, handler, "POST", route, body, "application/json", 202)
+	job := decode[jobStatus](t, rec)
+	if job.ID == "" || job.Repository != "owner/repo" || job.Status != "running" || rec.Header().Get("Location") != "/jobs/"+job.ID {
+		t.Fatalf("unexpected submission: %+v", job)
+	}
+	request(t, handler, "POST", route, body, "application/json", 429)
+	base := "/repositories/" + job.ID
+	request(t, handler, "GET", base, "", "", 404)
+	close(unblock)
+	handler.Wait()
+	job = decode[jobStatus](t, request(t, handler, "GET", "/jobs/"+job.ID, "", "", 200))
+	if job.AnalysisID != job.ID || job.Status != "complete" {
+		t.Fatalf("unexpected completion: %+v", job)
+	}
+	meta := decode[struct {
+		Branch      string
+		CommitCount int
+	}](t, request(t, handler, "GET", base, "", "", 200))
+	if meta.Branch != "trunk" || meta.CommitCount != 2 {
+		t.Fatalf("unexpected metadata: %+v", meta)
+	}
+	page := decode[struct {
+		Commits []commitSummary
+		Total   int
+	}](t, request(t, handler, "GET", base+"/commits?offset=1&limit=1", "", "", 200))
+	if page.Total != 2 || len(page.Commits) != 1 || page.Commits[0].Index != 1 {
+		t.Fatalf("unexpected page: %+v", page)
+	}
+	state := decode[struct {
+		FileCount int
+		Tree      model.Directory
+	}](t, request(t, handler, "GET", base+"/state/0", "", "", 200))
+	if state.FileCount != 1 || state.Tree.Size != 4 || state.Tree.Files[0].Path != "README.md" {
+		t.Fatalf("unexpected state: %+v", state)
+	}
+	changes := decode[struct{ Changes []model.Change }](t, request(t, handler, "GET", base+"/commits/1/changes", "", "", 200))
+	if len(changes.Changes) != 1 || changes.Changes[0].Kind != model.Modified || changes.Changes[0].File.Size != 8 {
+		t.Fatalf("unexpected changes: %+v", changes)
+	}
+	request(t, handler, "GET", base+"/commits?limit=101", "", "", 400)
+	request(t, handler, "GET", base+"/state/-1", "", "", 400)
+	request(t, handler, "GET", base+"/state/2", "", "", 404)
+}
+
+func fixtureHistory(t *testing.T) *analysis.History {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("Git CLI is required")
+	}
+	root := t.TempDir()
+	work := filepath.Join(root, "working")
+	bare := filepath.Join(root, "fixture.git")
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Dir = root
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %q: %v: %s", args, err, out)
+		}
+	}
+	git("init", "--quiet", "--template=", "-b", "trunk", work)
+	for _, content := range []string{"one\n", "one\ntwo\n"} {
+		if err := os.WriteFile(filepath.Join(work, "README.md"), []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+		git("-C", work, "add", "README.md")
+		git("-C", work, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "--quiet", "-m", "Update")
+	}
+	git("clone", "--quiet", "--bare", "--template=", work, bare)
+	repo, err := gitstore.Open(t.Context(), bare)
+	if err != nil {
+		t.Fatal(err)
+	}
+	history, err := analysis.FromRepository(t.Context(), repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return history
+}

@@ -45,6 +45,16 @@ func (h *History) Commit(index int) (model.Commit, error) {
 	return commit, nil
 }
 
+// CommitMetadata returns a commit without copying its file changes.
+func (h *History) CommitMetadata(index int) (model.Commit, error) {
+	if err := h.checkIndex(index); err != nil {
+		return model.Commit{}, err
+	}
+	commit := h.commits[index]
+	commit.Changes = nil
+	return commit, nil
+}
+
 // StateAt replays the deltas through the zero-based index into a fresh state.
 func (h *History) StateAt(ctx context.Context, index int) (*State, error) {
 	if err := h.checkIndex(index); err != nil {
