@@ -269,11 +269,22 @@ components:
             renamed: { type: integer, minimum: 0 }
     HistoryStatistics:
       type: object
-      required: [commitCount, recordedAuthors, historySpanSeconds, series]
+      required: [commitCount, recordedAuthors, historySpanSeconds, series, treeBranches, peakRootFiles]
       properties:
         commitCount: { type: integer, minimum: 1 }
         recordedAuthors: { type: integer, minimum: 1, description: Count of distinct recorded author names }
         historySpanSeconds: { type: integer, minimum: 0, description: Time between earliest and latest recorded author timestamps }
+        peakRootFiles: { type: integer, minimum: 0, description: Largest number of direct root files at any commit }
+        treeBranches:
+          type: array
+          maxItems: 8
+          description: Top-level folders ranked by peak descendant file count. Ties are ordered by path.
+          items:
+            type: object
+            required: [path, peakFiles]
+            properties:
+              path: { type: string }
+              peakFiles: { type: integer, minimum: 1 }
         series:
           type: array
           description: Points in first-parent order with the array position matching the commit index.
