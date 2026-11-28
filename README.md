@@ -19,9 +19,11 @@ npm --prefix web run dev
 
 Open [the local web app](http://127.0.0.1:3000/) and submit a public GitHub repository. Select a commit to see its file sizes and language colors, then select a rectangle or an inspector entry to inspect it. Zero-byte files are listed in the inspector.
 
+Drag the timeline or use its arrow keys to seek. Play advances by commit, with one second between loaded commits at 1×. You can pause, restart, or choose 0.5×, 2×, and 4×. The treemap highlights changes from the selected commit's first parent and preserves file identity through Git-detected renames. History trends and commit statistics use blob bytes. Recorded authors count distinct recorded names.
+
 The Go API listens on loopback port 8080. Next.js forwards its same-origin `/api` requests there. Set `TIMELAPSE_API_ORIGIN` before starting Next.js if you change the API port with `-port`. The API processes one analysis at a time and retains the four most recent jobs in memory. Restarting the API clears those jobs.
 
-The [OpenAPI specification](docs/openapi.yaml) covers job submission and polling, repository metadata, paginated commits, commit changes, and reconstructed trees. API commit indices start at 0. The web app and CLI show commit numbers starting at 1. JSON replaces invalid UTF-8 bytes with the Unicode replacement character. Use the CLI if you need to inspect the original escaped path bytes.
+The [OpenAPI specification](docs/openapi.yaml) covers job submission and polling, repository metadata, paginated commits, commit changes, reconstructed trees, and history statistics. API commit indices start at 0. The web app and CLI show commit numbers starting at 1. JSON replaces invalid UTF-8 bytes with the Unicode replacement character. Use the CLI if you need to inspect the original escaped path bytes.
 
 ## Run the CLI
 

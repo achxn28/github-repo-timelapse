@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { api, bytes, errorText } from "./api";
-import type { Commit, Directory, FileNode, Job, Repository, TreeState } from "./api";
+import type { Commit, Directory, FileNode, HistoryStatistics, Job, Repository, TreeState } from "./api";
 import { Button } from "../components/ui/button";
 import Treemap from "./treemap";
+import Timeline from "./timeline";
+import Statistics, { ChangeLegend, directoryLanguages, LanguageBreakdown } from "./statistics";
 
 const pageSize = 25;
 const examples = ["octocat/Hello-World", "golang/example", "sindresorhus/slugify"];
@@ -15,6 +17,16 @@ type Selection = { directory: Directory } | { file: FileNode };
 function countFiles(dir: Directory): number {
   return (dir.files?.length ?? 0) + (dir.directories ?? [])
     .reduce((total, child) => total + countFiles(child), 0);
+}
+
+function restoreTrail(root: Directory, previous: Directory[]) {
+  const trail = [root];
+  for (const part of previous.slice(1)) {
+    const match = trail.at(-1)?.directories?.find((child) => child.path === part.path);
+    if (!match) break;
+    trail.push(match);
+  }
+  return trail;
 }
 
 export default function Home() {
@@ -27,6 +39,10 @@ export default function Home() {
   const [state, setState] = useState<TreeState | null>(null);
   const [stateError, setStateError] = useState("");
   const [pageError, setPageError] = useState("");
+  const [historyStats, setHistoryStats] = useState<HistoryStatistics>();
+  const [statsError, setStatsError] = useState("");
+  const [playing, setPlaying] = useState(false);
+  const [speed, setSpeed] = useState(1);
   const [trail, setTrail] = useState<Directory[]>([]);
   const [selection, setSelection] = useState<Selection | null>(null);
   const currentRequest = useRef<AbortController | null>(null);
@@ -44,6 +60,11 @@ export default function Home() {
     setCommits([]);
     setPageError("");
     setStateError("");
+    setHistoryStats(undefined);
+    setStatsError("");
+    setPlaying(false);
+    setTrail([]);
+    setSelection(null);
     setStage("Validating repository");
     const signal = request.signal;
     try {
@@ -76,27 +97,46 @@ export default function Home() {
   useEffect(() => {
     if (!repo) return;
     const request = new AbortController();
-    api<{ commits: Commit[] }>("/repositories/" + repo.analysisId +
-      "/commits?offset=" + offset + "&limit=" + pageSize, { signal: request.signal })
-      .then((data) => setCommits(data.commits))
-      .catch((error) => { if (!request.signal.aborted) setPageError(errorText(error)); });
+    api<HistoryStatistics>("/repositories/" + repo.analysisId + "/statistics", { signal: request.signal })
+      .then((data) => { if (!request.signal.aborted) setHistoryStats(data); })
+      .catch((error) => { if (!request.signal.aborted) setStatsError(errorText(error)); });
     return () => request.abort();
+  }, [repo]);
+
+  useEffect(() => {
+    if (!repo) return;
+    const request = new AbortController();
+    const timer = window.setTimeout(() => {
+      api<{ commits: Commit[] }>("/repositories/" + repo.analysisId +
+        "/commits?offset=" + offset + "&limit=" + pageSize, { signal: request.signal })
+        .then((data) => { if (!request.signal.aborted) setCommits(data.commits); })
+        .catch((error) => { if (!request.signal.aborted) setPageError(errorText(error)); });
+    }, 80);
+    return () => { window.clearTimeout(timer); request.abort(); };
   }, [repo, offset]);
 
   useEffect(() => {
     if (!repo) return;
     const request = new AbortController();
-    api<TreeState>("/repositories/" + repo.analysisId + "/state/" + commitIndex, { signal: request.signal })
-      .then((data) => {
-        setState(data);
-        setTrail([data.tree]);
-        setSelection({ directory: data.tree });
-      })
-      .catch((error) => { if (!request.signal.aborted) setStateError(errorText(error)); });
-    return () => request.abort();
+    const timer = window.setTimeout(() => {
+      api<TreeState>("/repositories/" + repo.analysisId + "/state/" + commitIndex, { signal: request.signal })
+        .then((data) => {
+          if (request.signal.aborted) return;
+          setState(data);
+          setTrail((previous) => restoreTrail(data.tree, previous));
+          setSelection(null);
+          if (commitIndex === repo.commitCount - 1) setPlaying(false);
+        })
+        .catch((error) => {
+          if (request.signal.aborted) return;
+          setPlaying(false);
+          setStateError(errorText(error));
+        });
+    }, 80);
+    return () => { window.clearTimeout(timer); request.abort(); };
   }, [repo, commitIndex]);
 
-  function chooseCommit(index: number) {
+  const chooseCommit = useCallback((index: number) => {
     if (index === commitIndex) return;
     if (Math.floor(index / pageSize) * pageSize !== offset) {
       setCommits([]);
@@ -104,6 +144,27 @@ export default function Home() {
     }
     setStateError("");
     setCommitIndex(index);
+  }, [commitIndex, offset]);
+
+  useEffect(() => {
+    if (!playing || !repo || state?.index !== commitIndex || stateError || commitIndex >= repo.commitCount - 1) return;
+    const timer = window.setTimeout(() => chooseCommit(commitIndex + 1), 1000 / speed);
+    return () => window.clearTimeout(timer);
+  }, [repo, state, playing, stateError, commitIndex, speed, chooseCommit]);
+
+  function seek(index: number) {
+    setPlaying(false);
+    chooseCommit(index);
+  }
+
+  function togglePlayback() {
+    if (!repo) return;
+    if (playing) {
+      setPlaying(false);
+      return;
+    }
+    if (commitIndex === repo.commitCount - 1) chooseCommit(0);
+    setPlaying(true);
   }
 
   function navigate(index: number) {
@@ -130,11 +191,12 @@ export default function Home() {
     }
   }
 
-  const commit = commits.find((commit) => commit.index === commitIndex);
   const activeState = state?.index === commitIndex ? state : null;
-  const directory = activeState ? trail.at(-1) : undefined;
-  const visibleFileCount = directory && activeState
-    ? (directory === activeState.tree ? activeState.fileCount : countFiles(directory))
+  const commit = activeState?.commit ?? commits.find((commit) => commit.index === commitIndex);
+  const directory = state ? trail.at(-1) : undefined;
+  const selected = selection ?? (directory ? { directory } : null);
+  const visibleFileCount = directory && state
+    ? (directory === state.tree ? state.fileCount : countFiles(directory))
     : 0;
 
   return (
@@ -175,27 +237,34 @@ export default function Home() {
             <label htmlFor="commit">Commit {commitIndex + 1} of {repo.commitCount}</label>
             <div className="commit-fields">
               <button type="button" disabled={commitIndex === 0}
-                onClick={() => chooseCommit(commitIndex - 1)}>Previous</button>
-              <select id="commit" value={commit?.index ?? ""} onChange={(event) => chooseCommit(Number(event.target.value))}>
-                {!commit && <option value="">{pageError ? "Unavailable" : "Loading commits"}</option>}
+                onClick={() => seek(commitIndex - 1)}>Previous</button>
+              <select id="commit" value={commits.some((item) => item.index === commitIndex) ? commitIndex : ""}
+                onChange={(event) => { if (event.target.value !== "") seek(Number(event.target.value)); }}>
+                {!commits.some((item) => item.index === commitIndex) &&
+                  <option value="">{pageError ? "Unavailable" : "Loading commits"}</option>}
                 {commits.map((item) => <option key={item.hash} value={item.index}>
                   {item.index + 1}. {item.hash.slice(0, 7)} · {item.message.trim().split("\n")[0] || "(no message)"}
                 </option>)}
               </select>
               <button type="button" disabled={commitIndex >= repo.commitCount - 1}
-                onClick={() => chooseCommit(commitIndex + 1)}>Next</button>
+                onClick={() => seek(commitIndex + 1)}>Next</button>
             </div>
           </div>
         </div>
         {pageError && <p className="error" role="alert">{pageError}</p>}
+        <Timeline index={commitIndex} total={repo.commitCount} playing={playing} speed={speed}
+          busy={!activeState && !stateError} series={historyStats?.series} seek={seek} setSpeed={setSpeed}
+          restart={() => seek(0)} toggle={togglePlayback} />
         {commit && <div className="commit-meta">
           <code>{commit.hash.slice(0, 7)}</code>
           <span>{commit.author} · <time dateTime={commit.authoredAt}>{commit.authoredAt.slice(0, 10)}</time></span>
-          <strong>{commit.message.trim().split("\n")[0] || "(no message)"}</strong>
+          {commit.message.trim().includes("\n") ? <details className="commit-message">
+            <summary>{commit.message.trim().split("\n")[0]}</summary>
+            <p>{commit.message.trim().split("\n").slice(1).join("\n").trim()}</p>
+          </details> : <strong>{commit.message.trim() || "(no message)"}</strong>}
         </div>}
         {stateError && <p className="error" role="alert">{stateError}</p>}
-        {!activeState && !stateError && <p className="loading panel" role="status">Reconstructing the commit tree…</p>}
-        {activeState && directory && <div className="visualization">
+        {state && directory && <div className="visualization" aria-busy={!activeState && !stateError}>
           <section className="map-panel panel" aria-labelledby="map-heading">
             <div className="panel-head">
               <div>
@@ -209,30 +278,37 @@ export default function Home() {
               </div>
               <span className="total">{visibleFileCount.toLocaleString()} {visibleFileCount === 1 ? "file" : "files"} · {bytes(directory.size)}</span>
             </div>
+            <ChangeLegend counts={state.statistics.changes}/>
             <Treemap directory={directory}
-              selectedFile={selection && "file" in selection ? selection.file : undefined}
+              commitHash={state.commit.hash}
+              selectedFile={selected && "file" in selected ? selected.file : undefined}
               inspectFile={(file) => setSelection({ file })}
               inspectDirectory={(directory) => setSelection({ directory })} />
           </section>
           <aside className="inspector panel" aria-labelledby="inspector-title">
             <h3 id="inspector-title">Inspector</h3>
-            {selection && ("file" in selection ? <>
-              <p className="node-path">{selection.file.path}</p>
+            {selected && ("file" in selected ? <>
+              <p className="node-path">{selected.file.path}</p>
               <dl>
-                <div><dt>Size</dt><dd>{bytes(selection.file.size)}</dd></div>
-                <div><dt>Type</dt><dd>{selection.file.mode === "160000" ? "Submodule"
-                  : selection.file.mode === "120000" ? "Symbolic link"
-                  : selection.file.binary ? "Binary" : (selection.file.language ?? "File")}</dd></div>
-                <div><dt>Object</dt><dd title={selection.file.objectId}><code>{selection.file.objectId.slice(0, 12)}</code></dd></div>
+                <div><dt>Size</dt><dd>{bytes(selected.file.size)}</dd></div>
+                <div><dt>Type</dt><dd>{selected.file.mode === "160000" ? "Submodule"
+                  : selected.file.mode === "120000" ? "Symbolic link"
+                  : selected.file.binary ? "Binary" : (selected.file.language ?? "File")}</dd></div>
+                <div><dt>Object</dt><dd title={selected.file.objectId}><code>{selected.file.objectId.slice(0, 12)}</code></dd></div>
+                <div><dt>Last changed</dt><dd><a href={`https://github.com/${repo.repository}/commit/${selected.file.updatedIn}`}
+                  target="_blank" rel="noreferrer"><code>{selected.file.updatedIn.slice(0, 7)}</code></a></dd></div>
               </dl>
             </> : <>
-              <p className="node-path">{selection.directory.path || "/"}</p>
+              <p className="node-path">{selected.directory.path || "/"}</p>
               <dl>
-                <div><dt>Size</dt><dd>{bytes(selection.directory.size)}</dd></div>
-                <div><dt>Files</dt><dd>{countFiles(selection.directory).toLocaleString()}</dd></div>
+                <div><dt>Size</dt><dd>{bytes(selected.directory.size)}</dd></div>
+                <div><dt>Files</dt><dd>{countFiles(selected.directory).toLocaleString()}</dd></div>
               </dl>
-              {selection.directory !== directory && <button type="button" className="open-directory"
-                onClick={() => openDirectory(selection.directory)}>Open directory</button>}
+              {selected.directory !== directory && <button type="button" className="open-directory"
+                onClick={() => openDirectory(selected.directory)}>Open directory</button>}
+              <h4>Languages by byte size</h4>
+              <LanguageBreakdown distribution={selected.directory === state.tree
+                ? state.statistics.languageBytes : directoryLanguages(selected.directory)}/>
             </>)}
             <h4>{directory.name === "." ? "Root entries" : "Entries in " + directory.name}</h4>
             <ul>
@@ -250,6 +326,8 @@ export default function Home() {
             {!directory.files?.length && !directory.directories?.length && <p className="muted">Empty directory</p>}
           </aside>
         </div>}
+        {activeState && <Statistics state={activeState} history={historyStats}/>}
+        {statsError && <p className="error" role="alert">{statsError}</p>}
       </section>}
     </main>
   );

@@ -22,6 +22,9 @@ export type Commit = {
 };
 
 export type FileNode = {
+  id: string;
+  updatedIn: string;
+  lastChange: "added" | "modified" | "renamed";
   name: string;
   path: string;
   objectId: string;
@@ -39,7 +42,27 @@ export type Directory = {
   files?: FileNode[];
 };
 
-export type TreeState = { index: number; fileCount: number; tree: Directory };
+export type ChangeCounts = { added: number; modified: number; deleted: number; renamed: number };
+
+export type TreeState = {
+  index: number;
+  fileCount: number;
+  tree: Directory;
+  commit: Commit;
+  statistics: {
+    directoryCount: number;
+    languageBytes: Record<string, number>;
+    changes: ChangeCounts;
+  };
+};
+
+export type HistoryPoint = { fileCount: number; size: number };
+export type HistoryStatistics = {
+  commitCount: number;
+  recordedAuthors: number;
+  historySpanSeconds: number;
+  series: HistoryPoint[];
+};
 
 export async function api<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch("/api" + path, { cache: "no-store", ...options });
