@@ -1,0 +1,182 @@
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+:root {
+  color-scheme: dark;
+  --background: #0b0f15;
+  --surface: #111923;
+  --surface-hover: #1a2634;
+  --border: #293545;
+  --text: #e8eef5;
+  --muted: #a1aebf;
+  --accent: #86dce8;
+  --mono: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--text);
+  font: 1rem/1.55 system-ui, sans-serif;
+}
+button, input, select { font: inherit; }
+button, select {
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+button { padding: 0.46rem 0.7rem; }
+button:hover:not(:disabled), select:hover { border-color: var(--muted); background: var(--surface-hover); }
+button:disabled { cursor: default; opacity: 0.48; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+code { font-family: var(--mono); }
+.page { width: min(1460px, 100%); margin-inline: auto; padding: 0 clamp(1rem, 4vw, 3.5rem) 3rem; }
+.masthead {
+  height: 4.25rem;
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  border-bottom: 1px solid var(--border);
+  font: 600 0.92rem var(--mono);
+}
+.brand-mark { display: grid; grid-template-columns: 0.65rem 0.35rem; grid-template-rows: repeat(2, 0.35rem); gap: 0.12rem; }
+.brand-mark i { background: var(--accent); border-radius: 1px; }
+.brand-mark i:first-child { grid-row: span 2; }
+.brand-mark i:last-child { opacity: 0.55; }
+.intro { padding-block: clamp(1.75rem, 5vw, 4.3rem) 1.65rem; }
+.intro h1 {
+  margin: 0;
+  font-size: clamp(2.45rem, 5.5vw, 5.1rem);
+  letter-spacing: -0.065em;
+  font-weight: 650;
+  line-height: 1.05;
+}
+.intro > p { margin: 0.8rem 0 1.6rem; color: var(--muted); }
+.intro form { max-width: 52rem; }
+label { display: block; margin-bottom: 0.35rem; font-size: 0.875rem; font-weight: 600; }
+.search { display: flex; gap: 0.55rem; }
+.search input {
+  width: 100%;
+  min-width: 0;
+  min-height: 3.15rem;
+  padding: 0.75rem 0.9rem;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  font: 0.88rem var(--mono);
+}
+.search input::placeholder { color: var(--muted); }
+.primary, .primary:hover:not(:disabled) { color: #10242a; background: var(--accent); border-color: var(--accent); }
+.primary { padding-inline: 1rem; font-weight: 700; white-space: nowrap; }
+.primary:hover:not(:disabled) { background: #a2edf4; }
+.examples { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; margin-top: 0.85rem; font-size: 0.875rem; color: var(--muted); }
+.examples button { font-family: var(--mono); padding-block: 0.3rem; }
+.panel { border: 1px solid var(--border); border-radius: 7px; background: var(--surface); }
+.loading { display: flex; align-items: center; gap: 0.65rem; padding: 1rem; text-transform: capitalize; }
+.loading span { width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--accent); }
+.error { padding: 0.75rem 0.9rem; border-left: 2px solid #ed9b91; background: #221b21; color: #ffbcb4 !important; }
+.commit-bar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.85rem 1rem; }
+.repo-identity { min-width: 0; }
+.repo-identity h2 { margin: 0; font: 650 clamp(0.94rem, 2vw, 1.2rem) var(--mono); overflow-wrap: anywhere; }
+.repo-identity p { margin: 0.25rem 0 0; color: var(--muted); font-size: 0.875rem; overflow-wrap: anywhere; }
+.repo-identity span { padding-inline: 0.35rem; }
+.commit-select { max-width: 100%; min-width: 0; }
+.commit-fields { display: flex; gap: 0.3rem; font-size: 0.875rem; }
+.commit-fields select {
+  appearance: none;
+  padding: 0.42rem 1.65rem 0.42rem 0.55rem;
+  width: min(32vw, 26rem);
+  min-width: 5rem;
+  text-overflow: ellipsis;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 13px) 52%, calc(100% - 8px) 52%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
+.commit-fields select:hover { background-color: var(--surface-hover); }
+.commit-meta { display: flex; flex-wrap: wrap; gap: 0.4rem 0.9rem; margin-block: 0.6rem; font-size: 0.87rem; color: var(--muted); overflow-wrap: anywhere; }
+.commit-meta code { color: var(--accent); }
+.commit-meta strong { color: var(--text); font-weight: 550; }
+.visualization { display: grid; grid-template-columns: minmax(0, 1fr) minmax(14rem, 22%); gap: 0.75rem; margin-top: 0.65rem; }
+.map-panel, .inspector { min-width: 0; }
+.map-panel { padding: 0.75rem; }
+.panel-head { display: flex; align-items: start; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.6rem; }
+.panel-head h3, .inspector h3 { margin: 0; font-weight: 650; font-size: 1rem; }
+.total { color: var(--muted); font: 0.86rem var(--mono); text-align: right; }
+.breadcrumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; }
+.breadcrumbs button { border: 0; padding: 0.12rem 0.3rem; color: var(--muted); font: 0.88rem var(--mono); overflow-wrap: anywhere; }
+.breadcrumbs button[aria-current] { color: var(--accent); }
+.breadcrumbs button + button::before { content: "/ "; color: var(--muted); }
+.treemap {
+  position: relative;
+  overflow: hidden;
+  min-height: 19rem;
+  height: clamp(21rem, 56vh, 42rem);
+  background: #0b121b;
+  border-radius: 3px;
+}
+.map-file, .map-directory { position: absolute; overflow: hidden; }
+.map-directory { border: 1px solid #455365; background: #1b2836; }
+.map-directory button {
+  display: block;
+  height: 16px;
+  max-width: 100%;
+  padding: 0 3px;
+  border: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #d4ddea;
+  font: 0.76rem var(--mono);
+}
+.map-file {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding: 0.28rem 0.4rem;
+  border: 1px solid #172a3b;
+  border-radius: 2px;
+  font: 650 0.84rem var(--mono);
+  color: #091824;
+}
+.map-file small { font-size: 0.77rem; font-weight: 500; }
+.map-file span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.map-file:hover:not(:disabled), .map-file[aria-pressed="true"] { border-color: #fff; box-shadow: inset 0 0 0 1px #0b1421; }
+.map-empty { margin: 1rem; color: var(--muted); }
+.inspector { padding: 0.85rem; }
+.inspector .node-path { color: var(--accent); font: 0.875rem var(--mono); overflow-wrap: anywhere; white-space: pre-wrap; }
+.inspector dl { margin: 0.5rem 0 0.85rem; }
+.inspector dl div { display: flex; gap: 0.3rem; justify-content: space-between; padding-block: 0.2rem; font-size: 0.875rem; }
+.inspector dt, .muted { color: var(--muted); }
+.inspector dd { margin: 0; text-align: right; }
+.inspector h4 { margin: 1rem 0 0.42rem; border-top: 1px solid var(--border); padding-top: 0.75rem; font-size: 0.875rem; overflow-wrap: anywhere; }
+.inspector ul { max-height: 19rem; overflow: auto; list-style: none; padding: 0 0.1rem; margin: 0; }
+.inspector li button {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  gap: 0.5rem;
+  border: 0;
+  padding: 0.4rem;
+  text-align: left;
+  font: 0.84rem var(--mono);
+}
+.inspector li button span:first-child { overflow-wrap: anywhere; min-width: 0; }
+.inspector li button span:last-child { white-space: nowrap; color: var(--muted); }
+.open-directory { font-size: 0.875rem; }
+@media (max-width: 770px) {
+  .visualization { grid-template-columns: 1fr; }
+  .commit-bar { align-items: stretch; flex-direction: column; }
+  .commit-fields select { width: 100%; }
+}
+@media (max-width: 470px) {
+  .search { flex-direction: column; }
+  .primary { min-height: 2.85rem; }
+  .panel-head { flex-wrap: wrap; }
+}

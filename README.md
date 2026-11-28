@@ -1,6 +1,27 @@
 # GitHub Time-Lapse
 
-Phase 1 provides a command-line tool that reconstructs the file tree at any commit along a public GitHub repository's default branch.
+GitHub Time-Lapse reconstructs the file tree at any commit along a public GitHub repository's default branch. You can inspect it in the browser or from the command line.
+
+## Run the web app
+
+Install Go 1.25 or newer, Node.js 20.9 or newer, and Git. Start the API from the repository root.
+
+```sh
+go run ./cmd/timelapse-api
+```
+
+In a second terminal, start Next.js.
+
+```sh
+npm --prefix web ci
+npm --prefix web run dev
+```
+
+Open [the local web app](http://127.0.0.1:3000/) and submit a public GitHub repository. Select a commit to see its file sizes and language colors, then select a rectangle or an inspector entry to inspect it. Zero-byte files are listed in the inspector.
+
+The Go API listens on loopback port 8080. Next.js forwards its same-origin `/api` requests there. Set `TIMELAPSE_API_ORIGIN` before starting Next.js if you change the API port with `-port`. The API processes one analysis at a time and retains the four most recent jobs in memory. Restarting the API clears those jobs.
+
+The [OpenAPI specification](docs/openapi.yaml) covers job submission and polling, repository metadata, paginated commits, commit changes, and reconstructed trees. API commit indices start at 0. The web app and CLI show commit numbers starting at 1. JSON replaces invalid UTF-8 bytes with the Unicode replacement character. Use the CLI if you need to inspect the original escaped path bytes.
 
 ## Run the CLI
 
@@ -35,6 +56,7 @@ The default view shows the latest commit, its file changes, and the directory tr
 gofmt -l cmd internal
 go vet ./...
 go test ./...
+npm --prefix web run build
 go test ./internal/analysis -run '^$' -bench '^BenchmarkPhase1$' -benchmem -benchtime=10x
 ```
 

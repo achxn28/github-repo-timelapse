@@ -1,0 +1,66 @@
+export type Job = {
+  jobId: string;
+  status: "running" | "complete" | "failed";
+  stage: string;
+  analysisId?: string;
+  error?: string;
+};
+
+export type Repository = {
+  analysisId: string;
+  repository: string;
+  branch: string;
+  commitCount: number;
+};
+
+export type Commit = {
+  index: number;
+  hash: string;
+  author: string;
+  authoredAt: string;
+  message: string;
+};
+
+export type FileNode = {
+  name: string;
+  path: string;
+  objectId: string;
+  mode: string;
+  size: number;
+  language?: string;
+  binary: boolean;
+};
+
+export type Directory = {
+  name: string;
+  path: string;
+  size: number;
+  directories?: Directory[];
+  files?: FileNode[];
+};
+
+export type TreeState = { index: number; fileCount: number; tree: Directory };
+
+export async function api<T>(path: string, options?: RequestInit): Promise<T> {
+  const response = await fetch("/api" + path, { cache: "no-store", ...options });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new Error(body?.error ?? "The analysis server returned HTTP " + response.status + ".");
+  }
+  return response.json();
+}
+
+export function errorText(error: unknown) {
+  return error instanceof Error ? error.message : "The request failed.";
+}
+
+export function bytes(size: number) {
+  const units = ["B", "KiB", "MiB", "GiB", "TiB"];
+  let unit = 0;
+  while (size >= 1024 && unit < units.length - 1) {
+    size /= 1024;
+    unit++;
+  }
+  return new Intl.NumberFormat("en-US", { maximumFractionDigits: unit ? 1 : 0 })
+    .format(size) + " " + units[unit];
+}
