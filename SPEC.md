@@ -28,10 +28,10 @@ The initial visualization will be a hierarchical treemap. Additional visualizati
 - D3.js for visualization and layout algorithms
 
 **Backend**
-- Python
-- FastAPI
-- Git CLI through Python subprocess management
-- Pydantic for request and response validation
+- Go
+- Go standard library `net/http` for the HTTP API
+- Git CLI through Go standard library `os/exec` for repository operations
+- Go types and explicit validation for API requests and responses
 
 **Storage**
 - Local repository cache for development
@@ -39,7 +39,7 @@ The initial visualization will be a hierarchical treemap. Additional visualizati
 - Consider PostgreSQL or object storage later if deployment requires it
 
 **Testing**
-- Pytest for backend logic
+- Go standard library `testing` for backend tests and benchmarks
 - Vitest for frontend utility functions
 - Playwright for essential end-to-end workflows
 
@@ -384,7 +384,7 @@ Returns repository-wide historical statistics.
 
 Use consistent response schemas and HTTP status codes.
 
-Document endpoints through FastAPI's generated OpenAPI specification.
+Document endpoints in an OpenAPI specification.
 
 ### 12. Performance Requirements
 
@@ -528,7 +528,7 @@ Do not prioritize frontend design during this phase.
 
 #### Phase 2 — API and Basic Treemap
 
-- Implement FastAPI endpoints.
+- Implement HTTP endpoints with Go's standard `net/http` package.
 - Expose analysis jobs and commit states.
 - Build a minimal Next.js interface.
 - Render a hierarchical D3 treemap.
