@@ -246,6 +246,19 @@ func TestRepositoryHistoryMatchesGit(t *testing.T) {
 			t.Errorf("seek to commit %d disagrees with sequential replay", index)
 		}
 	}
+	prepared, _, err := history.Prepare(t.Context(), 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, index := range []int{4, 1, 5, 0, 3, 2, 1} {
+		state, err := prepared.StateAt(t.Context(), index)
+		if err != nil {
+			t.Fatalf("snapshot seek to commit %d: %v", index, err)
+		}
+		if !reflect.DeepEqual(state.Files(), fileStates[index]) || !reflect.DeepEqual(state.Tree(), treeStates[index]) {
+			t.Errorf("snapshot seek to commit %d disagrees with sequential replay and Git", index)
+		}
+	}
 	binary := fileStates[0]["asset.go"]
 	if !binary.Binary || binary.Language != "" || binary.Size == 0 {
 		t.Errorf("binary file with a Go extension should have size and no language: %+v", binary)
