@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: GitHub Time-Lapse API
-  version: 0.2.0
+  version: 0.3.0
   description: Local API for analyzing a public GitHub repository's default-branch first-parent history.
 servers:
   - url: http://127.0.0.1:8080
@@ -125,11 +125,13 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [index, fileCount, tree]
+                required: [index, fileCount, tree, commit, statistics]
                 properties:
                   index: { type: integer, minimum: 0 }
                   fileCount: { type: integer, minimum: 0 }
                   tree: { $ref: '#/components/schemas/Directory' }
+                  commit: { $ref: '#/components/schemas/Commit' }
+                  statistics: { $ref: '#/components/schemas/CommitStatistics' }
         '400': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
@@ -154,6 +156,19 @@ paths:
                     type: array
                     items: { $ref: '#/components/schemas/Change' }
         '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /repositories/{analysis_id}/statistics:
+    parameters:
+      - $ref: '#/components/parameters/AnalysisID'
+    get:
+      operationId: getHistoryStatistics
+      summary: Read statistics for the first-parent history
+      responses:
+        '200':
+          description: Repository totals and one data point per commit
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HistoryStatistics' }
         '404': { $ref: '#/components/responses/Error' }
 
 components:
@@ -218,6 +233,9 @@ components:
       type: object
       required: [name, path, objectId, mode, size, binary]
       properties:
+        id: { type: string, description: Stable file identity in reconstructed states }
+        updatedIn: { type: string, description: Commit hash for the latest change in this state }
+        lastChange: { type: string, enum: [added, modified, renamed] }
         name: { type: string }
         path: { type: string }
         objectId: { type: string }
@@ -232,3 +250,36 @@ components:
         kind: { type: string, enum: [added, modified, deleted, renamed] }
         oldPath: { type: string, description: Source path for renames and deletes }
         file: { $ref: '#/components/schemas/File' }
+    CommitStatistics:
+      type: object
+      required: [directoryCount, languageBytes, changes]
+      properties:
+        directoryCount: { type: integer, minimum: 0, description: Directory count excluding the root }
+        languageBytes:
+          type: object
+          description: Byte totals grouped by language with unknown files grouped under Unclassified.
+          additionalProperties: { type: integer, minimum: 0 }
+        changes:
+          type: object
+          required: [added, modified, deleted, renamed]
+          properties:
+            added: { type: integer, minimum: 0 }
+            modified: { type: integer, minimum: 0 }
+            deleted: { type: integer, minimum: 0 }
+            renamed: { type: integer, minimum: 0 }
+    HistoryStatistics:
+      type: object
+      required: [commitCount, recordedAuthors, historySpanSeconds, series]
+      properties:
+        commitCount: { type: integer, minimum: 1 }
+        recordedAuthors: { type: integer, minimum: 1, description: Count of distinct recorded author names }
+        historySpanSeconds: { type: integer, minimum: 0, description: Time between earliest and latest recorded author timestamps }
+        series:
+          type: array
+          description: Points in first-parent order with the array position matching the commit index.
+          items:
+            type: object
+            required: [fileCount, size]
+            properties:
+              fileCount: { type: integer, minimum: 0 }
+              size: { type: integer, minimum: 0, description: Repository size in bytes }

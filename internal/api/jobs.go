@@ -28,6 +28,7 @@ type jobStatus struct {
 type result struct {
 	branch  string
 	history *analysis.History
+	stats   analysis.HistoryStatistics
 }
 
 type job struct {
@@ -59,10 +60,11 @@ func loadRepository(ctx context.Context, id gitstore.Identifier, stage func(stri
 		return nil, fmt.Errorf("extract history: %w", err)
 	}
 	stage("preparing visualization")
-	if _, err := history.StateAt(ctx, history.Len()-1); err != nil {
-		return nil, fmt.Errorf("reconstruct latest tree: %w", err)
+	stats, err := history.Statistics(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("reconstruct history: %w", err)
 	}
-	return &result{branch: repo.DefaultBranch(), history: history}, nil
+	return &result{branch: repo.DefaultBranch(), history: history, stats: stats}, nil
 }
 
 func (s *service) start(id gitstore.Identifier) (jobStatus, bool) {

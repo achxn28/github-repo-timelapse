@@ -2,6 +2,8 @@ package analysis
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"maps"
 	"path"
@@ -26,8 +28,9 @@ type directory struct {
 // State stores the files and directory aggregates for one commit. Construct it
 // with NewState before applying deltas.
 type State struct {
-	files map[string]model.File
-	dirs  map[string]*directory
+	files   map[string]model.File
+	dirs    map[string]*directory
+	changes ChangeCounts
 }
 
 func NewState() *State {
@@ -46,6 +49,7 @@ func (s *State) Apply(ctx context.Context, commit model.Commit) error {
 	}
 	removals := make(map[string]struct{})
 	writes := make(map[string]model.ChangeKind)
+	var renamedIDs map[string]string
 	for _, change := range commit.Changes {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -56,13 +60,20 @@ func (s *State) Apply(ctx context.Context, commit model.Commit) error {
 			return fmt.Errorf("unknown change type %q", change.Kind)
 		}
 		if change.Kind == model.Deleted || change.Kind == model.Renamed {
-			if _, exists := s.files[change.OldPath]; !exists {
+			source, exists := s.files[change.OldPath]
+			if !exists {
 				return fmt.Errorf("cannot remove missing file %q", change.OldPath)
 			}
 			if _, duplicate := removals[change.OldPath]; duplicate {
 				return fmt.Errorf("duplicate removal of %q", change.OldPath)
 			}
 			removals[change.OldPath] = struct{}{}
+			if change.Kind == model.Renamed {
+				if renamedIDs == nil {
+					renamedIDs = make(map[string]string)
+				}
+				renamedIDs[change.OldPath] = source.ID
+			}
 		}
 		if change.Kind != model.Deleted {
 			file := change.File
@@ -121,12 +132,26 @@ func (s *State) Apply(ctx context.Context, commit model.Commit) error {
 	for filePath := range removals {
 		s.remove(filePath)
 	}
+	s.changes = ChangeCounts{}
 	for _, change := range commit.Changes {
+		file := change.File
+		file.UpdatedIn, file.LastChange = commit.Hash, change.Kind
 		switch change.Kind {
-		case model.Added, model.Renamed:
-			s.write(change.File, true)
+		case model.Added:
+			hash := sha256.Sum256([]byte(commit.Hash + "\x00" + file.Path))
+			file.ID = hex.EncodeToString(hash[:])
+			s.write(file, true)
+			s.changes.Added++
+		case model.Renamed:
+			file.ID = renamedIDs[change.OldPath]
+			s.write(file, true)
+			s.changes.Renamed++
 		case model.Modified:
-			s.write(change.File, false)
+			file.ID = s.files[file.Path].ID
+			s.write(file, false)
+			s.changes.Modified++
+		case model.Deleted:
+			s.changes.Deleted++
 		}
 	}
 	return nil

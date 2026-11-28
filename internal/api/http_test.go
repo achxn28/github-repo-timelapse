@@ -43,11 +43,15 @@ func TestAnalysisEndpoints(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	unblock := make(chan struct{})
 	history := fixtureHistory(t)
+	stats, err := history.Statistics(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
 	handler := newHandler(ctx, func(ctx context.Context, id gitstore.Identifier, stage func(string)) (*result, error) {
 		stage("extracting history and file changes")
 		select {
 		case <-unblock:
-			return &result{branch: "trunk", history: history}, nil
+			return &result{branch: "trunk", history: history, stats: stats}, nil
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
@@ -89,11 +93,21 @@ func TestAnalysisEndpoints(t *testing.T) {
 		t.Fatalf("unexpected page: %+v", page)
 	}
 	state := decode[struct {
-		FileCount int
-		Tree      model.Directory
+		FileCount  int
+		Tree       model.Directory
+		Statistics analysis.StateStatistics
 	}](t, request(t, handler, "GET", base+"/state/0", "", "", 200))
 	if state.FileCount != 1 || state.Tree.Size != 4 || state.Tree.Files[0].Path != "README.md" {
 		t.Fatalf("unexpected state: %+v", state)
+	}
+	if state.Statistics.Changes.Added != 1 || state.Statistics.LanguageBytes["Markdown"] != 4 {
+		t.Fatalf("unexpected state statistics: %+v", state.Statistics)
+	}
+	repositoryStats := decode[analysis.HistoryStatistics](t,
+		request(t, handler, "GET", base+"/statistics", "", "", 200))
+	if repositoryStats.CommitCount != 2 || repositoryStats.RecordedAuthors != 1 ||
+		len(repositoryStats.Series) != 2 || repositoryStats.Series[1].Size != 8 {
+		t.Fatalf("unexpected repository statistics: %+v", repositoryStats)
 	}
 	changes := decode[struct{ Changes []model.Change }](t, request(t, handler, "GET", base+"/commits/1/changes", "", "", 200))
 	if len(changes.Changes) != 1 || changes.Changes[0].Kind != model.Modified || changes.Changes[0].File.Size != 8 {

@@ -37,6 +37,7 @@ func newHandler(ctx context.Context, load loader) *Server {
 	mux.HandleFunc("GET /repositories/{analysis_id}/commits", service.commits)
 	mux.HandleFunc("GET /repositories/{analysis_id}/state/{commit_index}", service.state)
 	mux.HandleFunc("GET /repositories/{analysis_id}/commits/{commit_index}/changes", service.changes)
+	mux.HandleFunc("GET /repositories/{analysis_id}/statistics", service.statistics)
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -198,7 +199,22 @@ func (s *service) state(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"index": index, "fileCount": state.FileCount(), "tree": state.Tree()})
+	commit, err := entry.result.history.CommitMetadata(index)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Could not load commit metadata.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"index": index, "fileCount": state.FileCount(), "tree": state.Tree(),
+		"commit": summary(index, commit), "statistics": state.Statistics(),
+	})
+}
+
+func (s *service) statistics(w http.ResponseWriter, r *http.Request) {
+	entry, ok := s.completed(w, r)
+	if ok {
+		writeJSON(w, http.StatusOK, entry.result.stats)
+	}
 }
 
 func (s *service) changes(w http.ResponseWriter, r *http.Request) {

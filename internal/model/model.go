@@ -15,13 +15,16 @@ const (
 // File describes a leaf of a Git tree. Mode distinguishes regular files,
 // symbolic links, and submodule references.
 type File struct {
-	Name     string `json:"name"`
-	Path     string `json:"path"`
-	ObjectID string `json:"objectId"`
-	Mode     string `json:"mode"`
-	Size     int64  `json:"size"`
-	Language string `json:"language,omitempty"`
-	Binary   bool   `json:"binary"`
+	ID         string     `json:"id,omitempty"`
+	UpdatedIn  string     `json:"updatedIn,omitempty"`
+	LastChange ChangeKind `json:"lastChange,omitempty"`
+	Name       string     `json:"name"`
+	Path       string     `json:"path"`
+	ObjectID   string     `json:"objectId"`
+	Mode       string     `json:"mode"`
+	Size       int64      `json:"size"`
+	Language   string     `json:"language,omitempty"`
+	Binary     bool       `json:"binary"`
 }
 
 // Change records a removal by OldPath and a write by File. A rename has both.
