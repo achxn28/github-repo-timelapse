@@ -21,6 +21,8 @@ Open [the local web app](http://127.0.0.1:3000/) and submit a public GitHub repo
 
 Drag the timeline or use its arrow keys to seek. Play advances by commit, with one second between loaded commits at 1×. You can pause, restart, or choose 0.5×, 2×, and 4×. The treemap highlights changes from the selected commit's first parent and preserves file identity through Git-detected renames. History trends and commit statistics use blob bytes. Recorded authors count distinct recorded names.
 
+Both views share a six-state browser cache for the current analysis. Playback requests one commit ahead. The cache is cleared when you start another analysis or reload the page.
+
 Choose **Tree** to watch the repository grow. Trunk width scales with total bytes and is normalized to the largest state in the analysis. Branches grow with their descendant file counts. Up to eight top-level folders get fixed branch positions based on their peak file counts across the history. Root files appear at the crown. Additional folders remain available under **Other folders**. Click a branch or its entry to inspect that folder in the treemap at the same commit.
 
 The Go API listens on loopback port 8080. Next.js forwards its same-origin `/api` requests there. Set `TIMELAPSE_API_ORIGIN` before starting Next.js if you change the API port with `-port`. The API processes one analysis at a time and retains the four most recent jobs in memory. Restarting the API clears those jobs.
@@ -63,6 +65,7 @@ The default view shows the latest commit, its file changes, and the directory tr
 gofmt -l cmd internal
 go vet ./...
 go test ./...
+npm --prefix web test
 npm --prefix web run build
 go test ./internal/analysis -run '^$' -bench '^BenchmarkPhase1$' -benchmem -benchtime=10x
 ```
@@ -96,3 +99,14 @@ Medians from three runs on macOS arm64 with an Apple M4 and Go 1.25.13. The synt
 The budget widened the effective interval to 100 for this fixture. The seek benchmark times state reconstruction and excludes Git extraction, JSON encoding, and browser rendering. Allocation figures report total Go allocations per operation. Retained entries count file and directory metadata records.
 
 A loopback HTTP comparison on `rust-lang/mdBook` used 1,516 commits ending at `656301c9210f3efd5f9434f360fff854a01c6ec5`. After analysis completed, both server configurations returned byte-identical state responses at 20 evenly spaced commit indices. Median request time was 1.81 ms with `-snapshot-interval 0` and 0.63 ms with `-snapshot-interval 50`, including JSON and loopback HTTP.
+
+### Client cache benchmark
+
+Three runs against `golang/example` at `7f05d217867b2af52b0a28c6d1c91df97e1b5b39` used the same Go API and a loopback proxy that waited 120 ms on every state request. A Node harness exercised both production builds' API routes, reproducing the previous 80 ms seek debounce and using the new cache module for the comparison. Timings measure state delivery and exclude browser rendering.
+
+| Workload | Before | With cache |
+| --- | ---: | ---: |
+| State requests for six alternating seeks from a loaded commit | 6 | 1 |
+| Median time to load a previously visited state | 212 ms | Under 1 ms |
+| Median interval between new states at 4× | 465 ms | 251 ms |
+| State requests for six first-time playback frames | 6 | 6 |

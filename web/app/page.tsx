@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { api, bytes, countFiles, errorText } from "./api";
 import type { Commit, Directory, FileNode, HistoryStatistics, Job, Repository, TreeState } from "./api";
+import { CommitStateCache } from "./commit-state-cache.mjs";
 import { Button } from "../components/ui/button";
 import Treemap, { nonImageTotals } from "./treemap";
 import Timeline from "./timeline";
@@ -11,6 +12,7 @@ import RepositoryTree from "./repository-tree";
 import Statistics, { ChangeLegend, directoryLanguages, LanguageBreakdown } from "./statistics";
 
 const pageSize = 25;
+const commitCacheSize = 6;
 const examples = ["octocat/Hello-World", "golang/example", "sindresorhus/slugify"];
 
 type Selection = { directory: Directory } | { file: FileNode };
@@ -46,8 +48,14 @@ export default function Home() {
   const currentRequest = useRef<AbortController | null>(null);
   const mapHeading = useRef<HTMLHeadingElement>(null);
   const offset = Math.floor(commitIndex / pageSize) * pageSize;
+  const analysisId = repo?.analysisId;
+  const stateCache = useMemo(() => analysisId ? new CommitStateCache(
+    (index, signal) => api<TreeState>(`/repositories/${analysisId}/state/${index}`, { signal }),
+    commitCacheSize,
+  ) : null, [analysisId]);
 
   useEffect(() => () => currentRequest.current?.abort(), []);
+  useEffect(() => () => stateCache?.clear(), [stateCache]);
 
   async function analyze(repository: string) {
     if (currentRequest.current) return;
@@ -115,25 +123,35 @@ export default function Home() {
   }, [repo, offset]);
 
   useEffect(() => {
-    if (!repo) return;
-    const request = new AbortController();
-    const timer = window.setTimeout(() => {
-      api<TreeState>("/repositories/" + repo.analysisId + "/state/" + commitIndex, { signal: request.signal })
+    if (!repo || !stateCache) return;
+    const cache = stateCache;
+    const last = commitIndex === repo.commitCount - 1;
+    let active = true;
+    cache.cancelExcept(commitIndex);
+    function display(data: TreeState) {
+      setState(data);
+      setTrail((previous) => restoreTrail(data.tree, previous));
+      setSelection(null);
+      if (last) setPlaying(false);
+    }
+    function load() {
+      cache.load(commitIndex)
         .then((data) => {
-          if (request.signal.aborted) return;
-          setState(data);
-          setTrail((previous) => restoreTrail(data.tree, previous));
-          setSelection(null);
-          if (commitIndex === repo.commitCount - 1) setPlaying(false);
+          if (active) display(data);
         })
         .catch((error) => {
-          if (request.signal.aborted) return;
+          if (!active || (error instanceof DOMException && error.name === "AbortError")) return;
           setPlaying(false);
           setStateError(errorText(error));
         });
-    }, 80);
-    return () => { window.clearTimeout(timer); request.abort(); };
-  }, [repo, commitIndex]);
+    }
+    const cached = cache.get(commitIndex);
+    let timer: number | undefined;
+    if (cached) display(cached);
+    else if (cache.hasPending(commitIndex)) load();
+    else timer = window.setTimeout(load, 80);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [repo, commitIndex, stateCache]);
 
   const chooseCommit = useCallback((index: number) => {
     if (index === commitIndex) return;
@@ -146,13 +164,16 @@ export default function Home() {
   }, [commitIndex, offset]);
 
   useEffect(() => {
-    if (!playing || !repo || state?.index !== commitIndex || stateError || commitIndex >= repo.commitCount - 1) return;
-    const timer = window.setTimeout(() => chooseCommit(commitIndex + 1), 1000 / speed);
+    if (!playing || !repo || !stateCache || state?.index !== commitIndex || stateError || commitIndex >= repo.commitCount - 1) return;
+    const next = commitIndex + 1;
+    void stateCache.load(next).catch(() => {});
+    const timer = window.setTimeout(() => chooseCommit(next), 1000 / speed);
     return () => window.clearTimeout(timer);
-  }, [repo, state, playing, stateError, commitIndex, speed, chooseCommit]);
+  }, [repo, state, playing, stateError, commitIndex, speed, chooseCommit, stateCache]);
 
   function seek(index: number) {
     setPlaying(false);
+    stateCache?.cancelExcept(index);
     chooseCommit(index);
   }
 
@@ -160,6 +181,7 @@ export default function Home() {
     if (!repo) return;
     if (playing) {
       setPlaying(false);
+      stateCache?.cancelExcept(commitIndex);
       return;
     }
     if (commitIndex === repo.commitCount - 1) chooseCommit(0);
@@ -193,6 +215,7 @@ export default function Home() {
   function openTreeBranch(directory: Directory) {
     if (!state) return;
     setPlaying(false);
+    stateCache?.cancelExcept(commitIndex);
     setTrail(directory === state.tree ? [state.tree] : [state.tree, directory]);
     setSelection({ directory });
     setView("treemap");
