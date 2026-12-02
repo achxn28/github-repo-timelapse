@@ -25,7 +25,11 @@ Both views share a six-state browser cache for the current analysis. Playback re
 
 Choose **Tree** to watch the repository grow. Trunk width scales with total bytes and is normalized to the largest state in the analysis. Branches grow with their descendant file counts. Up to eight top-level folders get fixed branch positions based on their peak file counts across the history. Root files appear at the crown. Additional folders remain available under **Other folders**. Click a branch or its entry to inspect that folder in the treemap at the same commit.
 
-The Go API listens on loopback port 8080. Next.js forwards its same-origin `/api` requests there. Set `TIMELAPSE_API_ORIGIN` before starting Next.js if you change the API port with `-port`. The API processes one analysis at a time and retains the four most recent jobs in memory. Restarting the API clears those jobs.
+The Go API listens on loopback port 8080. Next.js forwards its same-origin `/api` requests there. Set `TIMELAPSE_API_ORIGIN` before starting Next.js if you change the API port with `-port`. The API processes one analysis at a time and retains up to four live job IDs. After an API restart, submit the same repository to reopen it from SQLite with a new job ID.
+
+Completed histories are stored in `github-time-lapse/analyses.sqlite` under your OS user configuration directory. Change the location with `go run ./cmd/timelapse-api -db /path/to/analyses.sqlite`. The database keeps the latest compatible analysis per repository, keyed by canonical repository with its default branch, tip, and schema version recorded. The tab shows the analyzed tip and when it was last checked.
+
+**Refresh analysis** checks the default branch and tip on GitHub. An unchanged tip updates the check time and reuses the saved history. A changed tip is cloned and replaces the saved history after analysis succeeds. Snapshot trees are rebuilt from stored deltas as needed. Saved payloads are limited to 256 MiB in total, with older entries pruned first. SQLite can retain free pages for reuse.
 
 The API requests a snapshot every 50 commits by default. Run `go run ./cmd/timelapse-api -snapshot-interval 100` to change that interval, or use `-snapshot-interval 0` to replay from the root.
 

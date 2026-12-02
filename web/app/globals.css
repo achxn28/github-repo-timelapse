@@ -85,6 +85,7 @@ label { display: block; margin-bottom: 0.35rem; font-size: 0.875rem; font-weight
 .repo-identity h2 { margin: 0; font: 650 clamp(0.94rem, 2vw, 1.2rem) var(--mono); overflow-wrap: anywhere; }
 .repo-identity p { margin: 0.25rem 0 0; color: var(--muted); font-size: 0.875rem; overflow-wrap: anywhere; }
 .repo-identity span { padding-inline: 0.35rem; }
+.refresh-analysis { margin-top: 0.5rem; font-size: 0.875rem; }
 .commit-select { max-width: 100%; min-width: 0; }
 .commit-fields { display: flex; gap: 0.3rem; font-size: 0.875rem; }
 .commit-fields select {

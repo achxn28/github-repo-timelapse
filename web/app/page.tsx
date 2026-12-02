@@ -57,27 +57,23 @@ export default function Home() {
   useEffect(() => () => currentRequest.current?.abort(), []);
   useEffect(() => () => stateCache?.clear(), [stateCache]);
 
-  async function analyze(repository: string) {
+  async function analyze(repository: string, refresh = false) {
     if (currentRequest.current) return;
     const request = new AbortController();
     currentRequest.current = request;
     setError("");
-    setRepo(null);
-    setState(null);
-    setCommits([]);
-    setPageError("");
-    setStateError("");
-    setHistoryStats(undefined);
-    setStatsError("");
     setPlaying(false);
-    setTrail([]);
-    setSelection(null);
-    setStage("Validating repository");
+    stateCache?.cancelExcept(commitIndex);
+    if (!refresh) {
+      setRepo(null);
+      resetAnalysisView();
+    }
+    setStage(refresh ? "Checking for updates" : "Validating repository");
     const signal = request.signal;
     try {
       let job = await api<Job>("/repositories/analyze", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ repository }), signal,
+        body: JSON.stringify({ repository, refresh }), signal,
       });
       while (job.status === "running") {
         setStage(job.stage);
@@ -86,14 +82,31 @@ export default function Home() {
       }
       if (!job.analysisId) throw new Error(job.error ?? "Analysis failed.");
       const result = await api<Repository>("/repositories/" + job.analysisId, { signal });
-      setCommitIndex(result.commitCount - 1);
+      if (!refresh || result.tip !== repo?.tip || result.branch !== repo?.branch) {
+        resetAnalysisView();
+        setCommitIndex(result.commitCount - 1);
+      }
+      setPageError("");
+      setStateError("");
+      setStatsError("");
       setRepo(result);
     } catch (error) {
-      if (!signal.aborted) setError(errorText(error));
+      if (!signal.aborted) setError(refresh ? "Refresh failed. " + errorText(error) : errorText(error));
     } finally {
       if (!signal.aborted) setStage("");
       if (currentRequest.current === request) currentRequest.current = null;
     }
+  }
+
+  function resetAnalysisView() {
+    setState(null);
+    setCommits([]);
+    setPageError("");
+    setStateError("");
+    setHistoryStats(undefined);
+    setStatsError("");
+    setTrail([]);
+    setSelection(null);
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -259,15 +272,21 @@ export default function Home() {
           {examples.map((example) => <Button variant="outline" key={example} disabled={Boolean(stage)}
             onClick={() => { setInput(example); void analyze(example); }}>{example}</Button>)}
         </div>}
-        {error && <p className="error" role="alert">{error}</p>}
+        {error && !repo && <p className="error" role="alert">{error}</p>}
       </section>
 
-      {stage && <section className="loading panel" role="status"><span aria-hidden="true" />{stage}</section>}
+      {stage && !repo && <section className="loading panel" role="status"><span aria-hidden="true" />{stage}</section>}
       {repo && <section className="workspace" aria-label="Repository analysis">
         <div className="commit-bar panel">
           <div className="repo-identity">
             <h2>{repo.repository}</h2>
             <p>{repo.branch} <span>·</span> {repo.commitCount.toLocaleString()} commits</p>
+            {repo.tip && repo.checkedAt && <p>
+              Analyzed tip <code title={repo.tip}>{repo.tip.slice(0, 7)}</code>
+              <span>·</span> Checked <time dateTime={repo.checkedAt}>{new Date(repo.checkedAt).toLocaleString()}</time>
+            </p>}
+            <button className="refresh-analysis" type="button" disabled={Boolean(stage)}
+              onClick={() => void analyze(repo.repository, true)}>Refresh analysis</button>
           </div>
           <div className="commit-select">
             <label htmlFor="commit">Commit {commitIndex + 1} of {repo.commitCount}</label>
@@ -287,6 +306,8 @@ export default function Home() {
             </div>
           </div>
         </div>
+        {stage && <p className="loading panel" role="status"><span aria-hidden="true"/>{stage}</p>}
+        {error && <p className="error" role="alert">{error}</p>}
         {pageError && <p className="error" role="alert">{pageError}</p>}
         <Timeline index={commitIndex} total={repo.commitCount} playing={playing} speed={speed}
           busy={!activeState && !stateError} series={historyStats?.series} seek={seek} setSpeed={setSpeed}

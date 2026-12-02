@@ -11,6 +11,8 @@ export type Repository = {
   repository: string;
   branch: string;
   commitCount: number;
+  tip: string;
+  checkedAt: string;
 };
 
 export type Commit = {
