@@ -297,3 +297,24 @@ label { display: block; margin-bottom: 0.35rem; font-size: 0.875rem; font-weight
 @media (max-width: 770px) {
   .growth-layout { grid-template-columns: 1fr; }
 }
+
+.recent-repositories { max-width: 52rem; margin-top: 1.25rem; }
+.recent-repositories h2 { font-size: 1rem; font-weight: 650; margin: 0 0 0.5rem; }
+.recent-repositories ul {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 0.45rem;
+  margin: 0;
+  padding: 0;
+}
+.recent-repositories button {
+  display: grid;
+  width: 100%;
+  gap: 0.15rem;
+  padding: 0.65rem 0.7rem;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.recent-repositories button strong { font: 600 0.9rem var(--mono); }
+.recent-repositories button > span, .recent-unavailable { color: var(--muted); font-size: 0.875rem; }

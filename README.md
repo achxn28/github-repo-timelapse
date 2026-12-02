@@ -29,6 +29,8 @@ The Go API listens on loopback port 8080. Next.js forwards its same-origin `/api
 
 Completed histories are stored in `github-time-lapse/analyses.sqlite` under your OS user configuration directory. Change the location with `go run ./cmd/timelapse-api -db /path/to/analyses.sqlite`. The database keeps the latest compatible analysis per repository, keyed by canonical repository with its default branch, tip, and schema version recorded. The tab shows the analyzed tip and when it was last checked.
 
+**Recently analyzed** lists up to six saved repositories on the landing page, ordered by when their tips were last checked. Select an entry to reopen it from SQLite. A missing or unreadable entry returns an error so opening a recent repository never triggers a clone.
+
 **Refresh analysis** checks the default branch and tip on GitHub. An unchanged tip updates the check time and reuses the saved history. A changed tip is cloned and replaces the saved history after analysis succeeds. Snapshot trees are rebuilt from stored deltas as needed. Saved payloads are limited to 256 MiB in total, with older entries pruned first. SQLite can retain free pages for reuse.
 
 The API requests a snapshot every 50 commits by default. Run `go run ./cmd/timelapse-api -snapshot-interval 100` to change that interval, or use `-snapshot-interval 0` to replay from the root.

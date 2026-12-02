@@ -6,14 +6,14 @@ export type Job = {
   error?: string;
 };
 
-export type Repository = {
-  analysisId: string;
+export type SavedRepository = {
   repository: string;
   branch: string;
-  commitCount: number;
   tip: string;
   checkedAt: string;
 };
+
+export type Repository = SavedRepository & { analysisId: string; commitCount: number };
 
 export type Commit = {
   index: number;

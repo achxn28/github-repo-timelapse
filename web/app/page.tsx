@@ -3,12 +3,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { api, bytes, countFiles, errorText } from "./api";
-import type { Commit, Directory, FileNode, HistoryStatistics, Job, Repository, TreeState } from "./api";
+import type { Commit, Directory, FileNode, HistoryStatistics, Job, Repository, SavedRepository, TreeState } from "./api";
 import { CommitStateCache } from "./commit-state-cache.mjs";
 import { Button } from "../components/ui/button";
 import Treemap, { nonImageTotals } from "./treemap";
 import Timeline from "./timeline";
 import RepositoryTree from "./repository-tree";
+import RecentRepositories from "./recent-repositories";
 import Statistics, { ChangeLegend, directoryLanguages, LanguageBreakdown } from "./statistics";
 
 const pageSize = 25;
@@ -16,6 +17,7 @@ const commitCacheSize = 6;
 const examples = ["octocat/Hello-World", "golang/example", "sindresorhus/slugify"];
 
 type Selection = { directory: Directory } | { file: FileNode };
+type AnalysisMode = "analyze" | "refresh" | "saved";
 
 function restoreTrail(root: Directory, previous: Directory[]) {
   const trail = [root];
@@ -32,6 +34,8 @@ export default function Home() {
   const [stage, setStage] = useState("");
   const [error, setError] = useState("");
   const [repo, setRepo] = useState<Repository | null>(null);
+  const [recent, setRecent] = useState<SavedRepository[]>([]);
+  const [recentError, setRecentError] = useState(false);
   const [commits, setCommits] = useState<Commit[]>([]);
   const [commitIndex, setCommitIndex] = useState(0);
   const [state, setState] = useState<TreeState | null>(null);
@@ -57,23 +61,36 @@ export default function Home() {
   useEffect(() => () => currentRequest.current?.abort(), []);
   useEffect(() => () => stateCache?.clear(), [stateCache]);
 
-  async function analyze(repository: string, refresh = false) {
+  useEffect(() => {
+    const request = new AbortController();
+    api<SavedRepository[]>("/repositories/recent", { signal: request.signal }).then((items) => {
+      if (request.signal.aborted) return;
+      setRecent(items);
+      setRecentError(false);
+    }).catch(() => {
+      if (!request.signal.aborted) setRecentError(true);
+    });
+    return () => request.abort();
+  }, [analysisId]);
+
+  async function analyze(repository: string, mode: AnalysisMode = "analyze") {
     if (currentRequest.current) return;
     const request = new AbortController();
     currentRequest.current = request;
     setError("");
+    const refresh = mode === "refresh";
     setPlaying(false);
     stateCache?.cancelExcept(commitIndex);
     if (!refresh) {
       setRepo(null);
       resetAnalysisView();
     }
-    setStage(refresh ? "Checking for updates" : "Validating repository");
+    setStage(mode === "saved" ? "Opening saved analysis" : refresh ? "Checking for updates" : "Validating repository");
     const signal = request.signal;
     try {
       let job = await api<Job>("/repositories/analyze", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ repository, refresh }), signal,
+        body: JSON.stringify({ repository, refresh, savedOnly: mode === "saved" }), signal,
       });
       while (job.status === "running") {
         setStage(job.stage);
@@ -273,6 +290,8 @@ export default function Home() {
             onClick={() => { setInput(example); void analyze(example); }}>{example}</Button>)}
         </div>}
         {error && !repo && <p className="error" role="alert">{error}</p>}
+        {!repo && <RecentRepositories items={recent} disabled={Boolean(stage)} unavailable={recentError}
+          open={(repository) => { setInput(repository); void analyze(repository, "saved"); }}/>}
       </section>
 
       {stage && !repo && <section className="loading panel" role="status"><span aria-hidden="true" />{stage}</section>}
@@ -286,7 +305,7 @@ export default function Home() {
               <span>·</span> Checked <time dateTime={repo.checkedAt}>{new Date(repo.checkedAt).toLocaleString()}</time>
             </p>}
             <button className="refresh-analysis" type="button" disabled={Boolean(stage)}
-              onClick={() => void analyze(repo.repository, true)}>Refresh analysis</button>
+              onClick={() => void analyze(repo.repository, "refresh")}>Refresh analysis</button>
           </div>
           <div className="commit-select">
             <label htmlFor="commit">Commit {commitIndex + 1} of {repo.commitCount}</label>
