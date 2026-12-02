@@ -35,6 +35,13 @@ type Record struct {
 	payload   []byte
 }
 
+type Summary struct {
+	Repository string    `json:"repository"`
+	Branch     string    `json:"branch"`
+	Tip        string    `json:"tip"`
+	CheckedAt  time.Time `json:"checkedAt"`
+}
+
 type Store struct {
 	db *sql.DB
 }
@@ -82,6 +89,28 @@ func Open(ctx context.Context, path string) (*Store, error) {
 
 func (s *Store) Close() error {
 	return s.db.Close()
+}
+
+// Recent returns metadata for the most recently checked compatible analyses.
+func (s *Store) Recent(ctx context.Context, limit int) ([]Summary, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT repository, branch, tip, checked_at FROM analyses
+		WHERE schema_version = ? ORDER BY checked_at DESC, repository LIMIT ?`,
+		schemaVersion, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Summary{}
+	for rows.Next() {
+		var item Summary
+		var checkedAt int64
+		if err := rows.Scan(&item.Repository, &item.Branch, &item.Tip, &checkedAt); err != nil {
+			return nil, err
+		}
+		item.CheckedAt = time.UnixMilli(checkedAt).UTC()
+		items = append(items, item)
+	}
+	return items, rows.Err()
 }
 
 func (s *Store) Latest(ctx context.Context, repository string) (Record, bool, error) {
