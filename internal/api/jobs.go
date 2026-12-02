@@ -39,14 +39,15 @@ type job struct {
 type loader func(context.Context, gitstore.Identifier, loadMode, func(string)) (*result, error)
 
 type service struct {
-	ctx     context.Context
-	load    loader
-	store   *storage.Store
-	mu      sync.Mutex
-	workers sync.WaitGroup
-	order   []string
-	jobs    map[string]job
-	budget  jobBudget
+	ctx        context.Context
+	load       loader
+	store      *storage.Store
+	mu         sync.Mutex
+	workers    sync.WaitGroup
+	order      []string
+	jobs       map[string]job
+	budget     jobBudget
+	stateSlots chan struct{}
 }
 
 func (s *service) start(id gitstore.Identifier, mode loadMode) (jobStatus, time.Duration, string) {

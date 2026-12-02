@@ -37,7 +37,8 @@ func (s *Server) Wait() {
 func newHandler(ctx context.Context, load loader, store *storage.Store) *Server {
 	service := &service{
 		ctx: ctx, load: load, store: store, jobs: make(map[string]job),
-		budget: newJobBudget(3, 5*time.Second),
+		budget:     newJobBudget(3, 5*time.Second),
+		stateSlots: make(chan struct{}, 4),
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /repositories/analyze", service.analyze)
@@ -228,6 +229,14 @@ func (s *service) state(w http.ResponseWriter, r *http.Request) {
 	}
 	index, ok := commitIndex(w, r, entry.result.history.Len())
 	if !ok {
+		return
+	}
+	select {
+	case s.stateSlots <- struct{}{}:
+		defer func() { <-s.stateSlots }()
+	default:
+		w.Header().Set("Retry-After", "1")
+		writeError(w, http.StatusServiceUnavailable, "All state reconstruction slots are busy. Try again shortly.")
 		return
 	}
 	state, err := entry.result.history.StateAt(r.Context(), index)

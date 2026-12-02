@@ -166,6 +166,15 @@ paths:
         '400': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
+        '503':
+          description: All state reconstruction slots are busy
+          headers:
+            Retry-After:
+              schema: { type: integer }
+              description: Suggested delay in seconds
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /repositories/{analysis_id}/commits/{commit_index}/changes:
     parameters:
       - $ref: '#/components/parameters/AnalysisID'

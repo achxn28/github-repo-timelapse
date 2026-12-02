@@ -119,6 +119,15 @@ func TestAnalysisEndpoints(t *testing.T) {
 	request(t, handler, "GET", base+"/commits?limit=101", "", "", 400)
 	request(t, handler, "GET", base+"/state/-1", "", "", 400)
 	request(t, handler, "GET", base+"/state/2", "", "", 404)
+	for range cap(handler.service.stateSlots) {
+		handler.service.stateSlots <- struct{}{}
+	}
+	busy := request(t, handler, "GET", base+"/state/0", "", "", 503)
+	if busy.Header().Get("Retry-After") != "1" {
+		t.Fatal("busy state response is missing Retry-After")
+	}
+	<-handler.service.stateSlots
+	request(t, handler, "GET", base+"/state/0", "", "", 200)
 }
 
 func TestRecentRepositoriesReopenSavedOnly(t *testing.T) {
