@@ -46,7 +46,7 @@ paths:
         '413': { $ref: '#/components/responses/Error' }
         '415': { $ref: '#/components/responses/Error' }
         '429':
-          description: One analysis is already running
+          description: Another analysis is running or the server's analysis rate limit was reached
           headers:
             Retry-After:
               schema: { type: integer }

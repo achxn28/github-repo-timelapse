@@ -35,7 +35,10 @@ func (s *Server) Wait() {
 }
 
 func newHandler(ctx context.Context, load loader, store *storage.Store) *Server {
-	service := &service{ctx: ctx, load: load, store: store, jobs: make(map[string]job)}
+	service := &service{
+		ctx: ctx, load: load, store: store, jobs: make(map[string]job),
+		budget: newJobBudget(3, 5*time.Second),
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /repositories/analyze", service.analyze)
 	mux.HandleFunc("GET /repositories/recent", service.recent)
@@ -100,10 +103,11 @@ func (s *service) analyze(w http.ResponseWriter, r *http.Request) {
 	if request.SavedOnly {
 		mode = reopenSaved
 	}
-	status, ok := s.start(id, mode)
-	if !ok {
-		w.Header().Set("Retry-After", "2")
-		writeError(w, http.StatusTooManyRequests, "An analysis is already running. Try again shortly.")
+	status, retry, message := s.start(id, mode)
+	if retry > 0 {
+		seconds := (retry + time.Second - 1) / time.Second
+		w.Header().Set("Retry-After", strconv.FormatInt(int64(seconds), 10))
+		writeError(w, http.StatusTooManyRequests, message)
 		return
 	}
 	w.Header().Set("Location", "/jobs/"+status.ID)

@@ -46,18 +46,22 @@ type service struct {
 	workers sync.WaitGroup
 	order   []string
 	jobs    map[string]job
+	budget  jobBudget
 }
 
-func (s *service) start(id gitstore.Identifier, mode loadMode) (jobStatus, bool) {
+func (s *service) start(id gitstore.Identifier, mode loadMode) (jobStatus, time.Duration, string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ctx.Err() != nil {
-		return jobStatus{}, false
+		return jobStatus{}, 2 * time.Second, "The analysis server is shutting down."
 	}
 	for _, entry := range s.jobs {
 		if entry.status.Status == "running" {
-			return jobStatus{}, false
+			return jobStatus{}, 2 * time.Second, "An analysis is already running. Try again shortly."
 		}
+	}
+	if wait := s.budget.take(time.Now()); wait > 0 {
+		return jobStatus{}, wait, "Analysis rate limit reached. Try again in a few seconds."
 	}
 	if len(s.order) >= retainedJobs {
 		protected := ""
@@ -81,7 +85,7 @@ func (s *service) start(id gitstore.Identifier, mode loadMode) (jobStatus, bool)
 	s.jobs[status.ID] = job{status: status}
 	s.order = append(s.order, status.ID)
 	s.workers.Go(func() { s.run(id, mode, status.ID) })
-	return status, true
+	return status, 0, ""
 }
 
 func (s *service) run(id gitstore.Identifier, mode loadMode, key string) {
