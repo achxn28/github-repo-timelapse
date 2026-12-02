@@ -1,0 +1,11 @@
+*
+!Dockerfile.api
+!go.mod
+!go.sum
+!cmd/
+cmd/*
+!cmd/timelapse-api/
+!cmd/timelapse-api/**
+!internal/
+!internal/**
+**/*_test.go

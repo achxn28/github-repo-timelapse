@@ -1,0 +1,17 @@
+FROM golang:1.27.4-alpine3.24 AS build
+WORKDIR /build
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd/timelapse-api ./cmd/timelapse-api
+COPY internal ./internal
+RUN CGO_ENABLED=0 go build -trimpath -o /timelapse-api ./cmd/timelapse-api
+
+FROM alpine:3.24
+RUN apk add --no-cache ca-certificates git \
+    && addgroup -S timelapse && adduser -S -G timelapse timelapse \
+    && mkdir /data && chown timelapse:timelapse /data
+COPY --from=build /timelapse-api /usr/local/bin/timelapse-api
+USER timelapse
+EXPOSE 8080
+ENTRYPOINT ["timelapse-api", "-bind", "0.0.0.0", "-db", "/data/analyses.sqlite"]
+CMD ["-hide-recent"]
