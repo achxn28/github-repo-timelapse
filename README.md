@@ -2,6 +2,8 @@
 
 GitHub Time-Lapse reconstructs the file tree at any commit along a public GitHub repository's default branch. You can inspect it in the browser or from the command line.
 
+For local production setup and persistent storage, see [Deployment](docs/deployment.md).
+
 ## Run the web app
 
 Install Go 1.25 or newer, Node.js 20.9 or newer, and Git. Start the API from the repository root.
