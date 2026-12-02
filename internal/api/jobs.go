@@ -5,13 +5,13 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"fmt"
 	"log"
 	"sync"
 	"time"
 
 	"github.com/achxn28/github-repo-timelapse/internal/analysis"
 	"github.com/achxn28/github-repo-timelapse/internal/gitstore"
+	"github.com/achxn28/github-repo-timelapse/internal/storage"
 )
 
 const retainedJobs = 4
@@ -26,7 +26,7 @@ type jobStatus struct {
 }
 
 type result struct {
-	branch  string
+	record  storage.Record
 	history *analysis.History
 	stats   analysis.HistoryStatistics
 }
@@ -36,7 +36,7 @@ type job struct {
 	result *result
 }
 
-type loader func(context.Context, gitstore.Identifier, func(string)) (*result, error)
+type loader func(context.Context, gitstore.Identifier, bool, func(string)) (*result, error)
 
 type service struct {
 	ctx     context.Context
@@ -47,27 +47,7 @@ type service struct {
 	jobs    map[string]job
 }
 
-func loadRepository(ctx context.Context, id gitstore.Identifier, stage func(string), snapshotInterval int) (_ *result, err error) {
-	repo, err := gitstore.Clone(ctx, id, gitstore.CloneOptions{})
-	if err != nil {
-		return nil, fmt.Errorf("clone repository: %w", err)
-	}
-	defer func() { err = errors.Join(err, repo.Close()) }()
-
-	stage("extracting history and file changes")
-	history, err := analysis.FromRepository(ctx, repo)
-	if err != nil {
-		return nil, fmt.Errorf("extract history: %w", err)
-	}
-	stage("preparing visualization")
-	prepared, stats, err := history.Prepare(ctx, snapshotInterval)
-	if err != nil {
-		return nil, fmt.Errorf("reconstruct history: %w", err)
-	}
-	return &result{branch: repo.DefaultBranch(), history: prepared, stats: stats}, nil
-}
-
-func (s *service) start(id gitstore.Identifier) (jobStatus, bool) {
+func (s *service) start(id gitstore.Identifier, refresh bool) (jobStatus, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ctx.Err() != nil {
@@ -79,20 +59,34 @@ func (s *service) start(id gitstore.Identifier) (jobStatus, bool) {
 		}
 	}
 	if len(s.order) >= retainedJobs {
-		delete(s.jobs, s.order[0])
-		s.order = s.order[1:]
+		protected := ""
+		if refresh {
+			for _, key := range s.order {
+				entry := s.jobs[key]
+				if entry.result != nil && entry.status.Repository == id.String() {
+					protected = key
+				}
+			}
+		}
+		for i, key := range s.order {
+			if key != protected {
+				delete(s.jobs, key)
+				s.order = append(s.order[:i], s.order[i+1:]...)
+				break
+			}
+		}
 	}
-	status := jobStatus{ID: rand.Text(), Repository: id.String(), Status: "running", Stage: "cloning repository"}
+	status := jobStatus{ID: rand.Text(), Repository: id.String(), Status: "running", Stage: "looking for saved analysis"}
 	s.jobs[status.ID] = job{status: status}
 	s.order = append(s.order, status.ID)
-	s.workers.Go(func() { s.run(id, status.ID) })
+	s.workers.Go(func() { s.run(id, refresh, status.ID) })
 	return status, true
 }
 
-func (s *service) run(id gitstore.Identifier, key string) {
+func (s *service) run(id gitstore.Identifier, refresh bool, key string) {
 	ctx, cancel := context.WithTimeout(s.ctx, 5*time.Minute)
 	defer cancel()
-	data, err := s.load(ctx, id, func(stage string) {
+	data, err := s.load(ctx, id, refresh, func(stage string) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		entry := s.jobs[key]
@@ -106,12 +100,14 @@ func (s *service) run(id gitstore.Identifier, key string) {
 	if err != nil {
 		log.Printf("analyze %s: %q", id, err)
 		entry.status.Status = "failed"
-		entry.status.Error = "Analysis failed while " + entry.status.Stage + ". Check that the repository is public and has a default branch with commits."
+		entry.status.Error = "Analysis failed while " + entry.status.Stage + "."
 		switch {
 		case errors.Is(err, gitstore.ErrRepositoryTooLarge):
 			entry.status.Error = "The repository exceeds the clone size limit."
 		case errors.Is(err, context.DeadlineExceeded):
 			entry.status.Error = "The analysis timed out."
+		case entry.status.Stage == "cloning repository", entry.status.Stage == "checking the default branch on GitHub":
+			entry.status.Error += " Check your connection and that the repository is public."
 		}
 	} else {
 		entry.status.Status = "complete"

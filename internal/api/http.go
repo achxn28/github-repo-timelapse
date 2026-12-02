@@ -12,6 +12,7 @@ import (
 
 	"github.com/achxn28/github-repo-timelapse/internal/gitstore"
 	"github.com/achxn28/github-repo-timelapse/internal/model"
+	"github.com/achxn28/github-repo-timelapse/internal/storage"
 )
 
 type Server struct {
@@ -19,10 +20,12 @@ type Server struct {
 	service *service
 }
 
-func New(ctx context.Context, snapshotInterval int) *Server {
-	return newHandler(ctx, func(ctx context.Context, id gitstore.Identifier, stage func(string)) (*result, error) {
-		return loadRepository(ctx, id, stage, snapshotInterval)
-	})
+func New(ctx context.Context, snapshotInterval int, store *storage.Store) *Server {
+	repositories := repositoryLoader{
+		store: store, snapshotInterval: snapshotInterval,
+		remoteHead: gitstore.RemoteHead, clone: cloneHistory,
+	}
+	return newHandler(ctx, repositories.load)
 }
 
 // Wait waits for analyses to clean up after the HTTP server has stopped.
@@ -56,6 +59,7 @@ func (s *service) analyze(w http.ResponseWriter, r *http.Request) {
 	}
 	var request struct {
 		Repository string `json:"repository"`
+		Refresh    bool   `json:"refresh"`
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 	decoder.DisallowUnknownFields()
@@ -82,7 +86,7 @@ func (s *service) analyze(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	status, ok := s.start(id)
+	status, ok := s.start(id, request.Refresh)
 	if !ok {
 		w.Header().Set("Retry-After", "2")
 		writeError(w, http.StatusTooManyRequests, "An analysis is already running. Try again shortly.")
@@ -117,7 +121,8 @@ func (s *service) metadata(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"analysisId": entry.status.AnalysisID, "repository": entry.status.Repository,
-		"branch": entry.result.branch, "commitCount": entry.result.history.Len(),
+		"branch": entry.result.record.Branch, "commitCount": entry.result.history.Len(),
+		"tip": entry.result.record.Tip, "checkedAt": entry.result.record.CheckedAt,
 	})
 }
 

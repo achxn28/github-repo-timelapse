@@ -24,6 +24,10 @@ paths:
                 repository:
                   type: string
                   examples: [octocat/Hello-World, https://github.com/octocat/Hello-World.git]
+                refresh:
+                  type: boolean
+                  default: false
+                  description: Check the remote branch and tip before reusing a saved analysis.
       responses:
         '202':
           description: Analysis accepted
@@ -75,12 +79,14 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [analysisId, repository, branch, commitCount]
+                required: [analysisId, repository, branch, commitCount, tip, checkedAt]
                 properties:
                   analysisId: { type: string }
                   repository: { type: string, description: Canonical owner/repository identifier }
                   branch: { type: string }
                   commitCount: { type: integer, minimum: 1 }
+                  tip: { type: string, description: Commit hash at the tip of the analyzed default branch }
+                  checkedAt: { type: string, format: date-time, description: When the saved tip was last checked against the remote }
         '404': { $ref: '#/components/responses/Error' }
   /repositories/{analysis_id}/commits:
     parameters:

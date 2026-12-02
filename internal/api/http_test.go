@@ -14,6 +14,7 @@ import (
 	"github.com/achxn28/github-repo-timelapse/internal/analysis"
 	"github.com/achxn28/github-repo-timelapse/internal/gitstore"
 	"github.com/achxn28/github-repo-timelapse/internal/model"
+	"github.com/achxn28/github-repo-timelapse/internal/storage"
 )
 
 func request(t *testing.T, handler http.Handler, method, path, body, contentType string, want int) *httptest.ResponseRecorder {
@@ -47,11 +48,11 @@ func TestAnalysisEndpoints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := newHandler(ctx, func(ctx context.Context, id gitstore.Identifier, stage func(string)) (*result, error) {
+	handler := newHandler(ctx, func(ctx context.Context, id gitstore.Identifier, refresh bool, stage func(string)) (*result, error) {
 		stage("extracting history and file changes")
 		select {
 		case <-unblock:
-			return &result{branch: "trunk", history: history, stats: stats}, nil
+			return &result{record: storage.Record{Branch: "trunk"}, history: history, stats: stats}, nil
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}

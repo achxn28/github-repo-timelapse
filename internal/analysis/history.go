@@ -25,6 +25,24 @@ func FromRepository(ctx context.Context, repo *gitstore.Repository) (*History, e
 	return &History{commits: commits}, nil
 }
 
+// FromSavedHistory takes ownership of a decoded first-parent commit sequence.
+func FromSavedHistory(commits []model.Commit) (*History, error) {
+	if len(commits) == 0 || len(commits) > gitstore.MaxCommits {
+		return nil, fmt.Errorf("invalid saved commit count %d", len(commits))
+	}
+	parent := ""
+	for i := range commits {
+		commit := &commits[i]
+		if commit.Hash == "" || commit.ParentHash != parent {
+			return nil, fmt.Errorf("invalid saved ancestry at commit %q", commit.Hash)
+		}
+		parent = commit.Hash
+		if commit.Changes == nil {
+			commit.Changes = []model.Change{}
+		}
+	}
+	return &History{commits: commits}, nil
+}
 func (h *History) Len() int {
 	return len(h.commits)
 }
