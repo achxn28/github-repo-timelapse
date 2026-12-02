@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/achxn28/github-repo-timelapse/internal/analysis"
 	"github.com/achxn28/github-repo-timelapse/internal/gitstore"
@@ -48,7 +49,7 @@ func TestAnalysisEndpoints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := newHandler(ctx, func(ctx context.Context, id gitstore.Identifier, refresh bool, stage func(string)) (*result, error) {
+	handler := newHandler(ctx, func(ctx context.Context, id gitstore.Identifier, mode loadMode, stage func(string)) (*result, error) {
 		stage("extracting history and file changes")
 		select {
 		case <-unblock:
@@ -56,7 +57,7 @@ func TestAnalysisEndpoints(t *testing.T) {
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
-	})
+	}, nil)
 	defer func() { cancel(); handler.Wait() }()
 
 	const route = "/repositories/analyze"
@@ -65,6 +66,7 @@ func TestAnalysisEndpoints(t *testing.T) {
 	request(t, handler, "POST", route, `{"repository":"file:///tmp/repo"}`, "application/json", 400)
 	request(t, handler, "POST", route, body+body, "application/json", 400)
 	request(t, handler, "POST", route, body+strings.Repeat(" ", 4096), "application/json", 413)
+	request(t, handler, "POST", route, `{"repository":"owner/repo","savedOnly":true,"refresh":true}`, "application/json", 400)
 	rec := request(t, handler, "POST", route, body, "application/json", 202)
 	job := decode[jobStatus](t, rec)
 	if job.ID == "" || job.Repository != "owner/repo" || job.Status != "running" || rec.Header().Get("Location") != "/jobs/"+job.ID {
@@ -117,6 +119,53 @@ func TestAnalysisEndpoints(t *testing.T) {
 	request(t, handler, "GET", base+"/commits?limit=101", "", "", 400)
 	request(t, handler, "GET", base+"/state/-1", "", "", 400)
 	request(t, handler, "GET", base+"/state/2", "", "", 404)
+}
+
+func TestRecentRepositoriesReopenSavedOnly(t *testing.T) {
+	ctx := t.Context()
+	store, err := storage.Open(ctx, filepath.Join(t.TempDir(), "analyses.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	history := fixtureHistory(t)
+	tip, err := history.CommitMetadata(history.Len() - 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked := time.Unix(200, 0).UTC()
+	record := storage.Record{Branch: "trunk", Tip: tip.Hash, CheckedAt: checked}
+	if err := store.Save(ctx, "owner/repo", record, history.Commits()); err != nil {
+		t.Fatal(err)
+	}
+	// Neither clone nor remote lookup is supplied. This endpoint only uses SQLite.
+	loader := repositoryLoader{store: store, snapshotInterval: 1}
+	handler := newHandler(ctx, loader.load, store)
+	list := decode[[]storage.Summary](t, request(t, handler, "GET", "/repositories/recent", "", "", 200))
+	if len(list) != 1 || list[0].Repository != "owner/repo" || list[0].Branch != "trunk" ||
+		list[0].Tip != record.Tip || !list[0].CheckedAt.Equal(checked) {
+		t.Fatalf("unexpected recent list: %+v", list)
+	}
+
+	open := func(repository string) jobStatus {
+		t.Helper()
+		response := request(t, handler, "POST", "/repositories/analyze",
+			`{"repository":"`+repository+`","savedOnly":true}`, "application/json", 202)
+		job := decode[jobStatus](t, response)
+		handler.Wait()
+		return decode[jobStatus](t, request(t, handler, "GET", "/jobs/"+job.ID, "", "", 200))
+	}
+	restored := open("owner/repo")
+	if restored.Status != "complete" {
+		t.Fatalf("saved-only reopen failed: %+v", restored)
+	}
+	path := "/repositories/" + restored.AnalysisID
+	request(t, handler, "GET", path+"/state/1", "", "", 200)
+	request(t, handler, "GET", path+"/statistics", "", "", 200)
+	missing := open("owner/missing")
+	if missing.Status != "failed" || !strings.Contains(missing.Error, "saved analysis is unavailable") {
+		t.Fatalf("missing saved analysis response: %+v", missing)
+	}
 }
 
 func fixtureHistory(t *testing.T) *analysis.History {

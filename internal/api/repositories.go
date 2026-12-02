@@ -18,20 +18,36 @@ type repositoryLoader struct {
 	clone            func(context.Context, gitstore.Identifier, func(string)) (storage.Record, *analysis.History, error)
 }
 
-func (l repositoryLoader) load(ctx context.Context, id gitstore.Identifier, refresh bool, stage func(string)) (*result, error) {
+type loadMode int
+
+const (
+	loadOrAnalyze loadMode = iota
+	refreshAnalysis
+	reopenSaved
+)
+
+var errSavedUnavailable = errors.New("saved analysis unavailable")
+
+func (l repositoryLoader) load(ctx context.Context, id gitstore.Identifier, mode loadMode, stage func(string)) (*result, error) {
 	saved, found, err := l.store.Latest(ctx, id.String())
 	if err != nil {
 		return nil, fmt.Errorf("read saved analysis: %w", err)
 	}
-	if found && !refresh {
+	if mode == reopenSaved && !found {
+		return nil, errSavedUnavailable
+	}
+	if found && mode != refreshAnalysis {
 		stage("loading saved analysis")
 		data, err := l.restore(ctx, saved)
 		if err == nil || ctx.Err() != nil {
 			return data, err
 		}
+		if mode == reopenSaved {
+			return nil, errors.Join(errSavedUnavailable, err)
+		}
 		// Replace unreadable saved data only after a valid analysis is available.
 	}
-	if found && refresh {
+	if found && mode == refreshAnalysis {
 		stage("checking the default branch on GitHub")
 		branch, tip, err := l.remoteHead(ctx, id)
 		if err != nil {

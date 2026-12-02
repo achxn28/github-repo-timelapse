@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"mime"
 	"net/http"
 	"strconv"
@@ -25,7 +26,7 @@ func New(ctx context.Context, snapshotInterval int, store *storage.Store) *Serve
 		store: store, snapshotInterval: snapshotInterval,
 		remoteHead: gitstore.RemoteHead, clone: cloneHistory,
 	}
-	return newHandler(ctx, repositories.load)
+	return newHandler(ctx, repositories.load, store)
 }
 
 // Wait waits for analyses to clean up after the HTTP server has stopped.
@@ -33,10 +34,11 @@ func (s *Server) Wait() {
 	s.service.workers.Wait()
 }
 
-func newHandler(ctx context.Context, load loader) *Server {
-	service := &service{ctx: ctx, load: load, jobs: make(map[string]job)}
+func newHandler(ctx context.Context, load loader, store *storage.Store) *Server {
+	service := &service{ctx: ctx, load: load, store: store, jobs: make(map[string]job)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /repositories/analyze", service.analyze)
+	mux.HandleFunc("GET /repositories/recent", service.recent)
 	mux.HandleFunc("GET /jobs/{job_id}", service.status)
 	mux.HandleFunc("GET /repositories/{analysis_id}", service.metadata)
 	mux.HandleFunc("GET /repositories/{analysis_id}/commits", service.commits)
@@ -60,6 +62,7 @@ func (s *service) analyze(w http.ResponseWriter, r *http.Request) {
 	var request struct {
 		Repository string `json:"repository"`
 		Refresh    bool   `json:"refresh"`
+		SavedOnly  bool   `json:"savedOnly"`
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 	decoder.DisallowUnknownFields()
@@ -86,7 +89,18 @@ func (s *service) analyze(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	status, ok := s.start(id, request.Refresh)
+	if request.Refresh && request.SavedOnly {
+		writeError(w, http.StatusBadRequest, "Choose either refresh or savedOnly.")
+		return
+	}
+	mode := loadOrAnalyze
+	if request.Refresh {
+		mode = refreshAnalysis
+	}
+	if request.SavedOnly {
+		mode = reopenSaved
+	}
+	status, ok := s.start(id, mode)
 	if !ok {
 		w.Header().Set("Retry-After", "2")
 		writeError(w, http.StatusTooManyRequests, "An analysis is already running. Try again shortly.")
@@ -94,6 +108,19 @@ func (s *service) analyze(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Location", "/jobs/"+status.ID)
 	writeJSON(w, http.StatusAccepted, status)
+}
+
+func (s *service) recent(w http.ResponseWriter, r *http.Request) {
+	const limit = 6
+	repositories, err := s.store.Recent(r.Context(), limit)
+	if err != nil {
+		if r.Context().Err() == nil {
+			log.Printf("list recent analyses: %v", err)
+			writeError(w, http.StatusInternalServerError, "Could not load recent analyses.")
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, repositories)
 }
 
 func (s *service) status(w http.ResponseWriter, r *http.Request) {

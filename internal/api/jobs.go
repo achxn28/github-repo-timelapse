@@ -36,18 +36,19 @@ type job struct {
 	result *result
 }
 
-type loader func(context.Context, gitstore.Identifier, bool, func(string)) (*result, error)
+type loader func(context.Context, gitstore.Identifier, loadMode, func(string)) (*result, error)
 
 type service struct {
 	ctx     context.Context
 	load    loader
+	store   *storage.Store
 	mu      sync.Mutex
 	workers sync.WaitGroup
 	order   []string
 	jobs    map[string]job
 }
 
-func (s *service) start(id gitstore.Identifier, refresh bool) (jobStatus, bool) {
+func (s *service) start(id gitstore.Identifier, mode loadMode) (jobStatus, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ctx.Err() != nil {
@@ -60,7 +61,7 @@ func (s *service) start(id gitstore.Identifier, refresh bool) (jobStatus, bool) 
 	}
 	if len(s.order) >= retainedJobs {
 		protected := ""
-		if refresh {
+		if mode == refreshAnalysis {
 			for _, key := range s.order {
 				entry := s.jobs[key]
 				if entry.result != nil && entry.status.Repository == id.String() {
@@ -79,14 +80,14 @@ func (s *service) start(id gitstore.Identifier, refresh bool) (jobStatus, bool) 
 	status := jobStatus{ID: rand.Text(), Repository: id.String(), Status: "running", Stage: "looking for saved analysis"}
 	s.jobs[status.ID] = job{status: status}
 	s.order = append(s.order, status.ID)
-	s.workers.Go(func() { s.run(id, refresh, status.ID) })
+	s.workers.Go(func() { s.run(id, mode, status.ID) })
 	return status, true
 }
 
-func (s *service) run(id gitstore.Identifier, refresh bool, key string) {
+func (s *service) run(id gitstore.Identifier, mode loadMode, key string) {
 	ctx, cancel := context.WithTimeout(s.ctx, 5*time.Minute)
 	defer cancel()
-	data, err := s.load(ctx, id, refresh, func(stage string) {
+	data, err := s.load(ctx, id, mode, func(stage string) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		entry := s.jobs[key]
@@ -106,6 +107,8 @@ func (s *service) run(id gitstore.Identifier, refresh bool, key string) {
 			entry.status.Error = "The repository exceeds the clone size limit."
 		case errors.Is(err, context.DeadlineExceeded):
 			entry.status.Error = "The analysis timed out."
+		case errors.Is(err, errSavedUnavailable):
+			entry.status.Error = "The saved analysis is unavailable. Submit the repository to analyze it again."
 		case entry.status.Stage == "cloning repository", entry.status.Stage == "checking the default branch on GitHub":
 			entry.status.Error += " Check your connection and that the repository is public."
 		}

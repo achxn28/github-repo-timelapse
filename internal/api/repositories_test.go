@@ -50,10 +50,10 @@ func TestSavedAnalysisSurvivesRestartAndRefresh(t *testing.T) {
 			return storage.Record{Branch: "trunk", Tip: tip.Hash, CheckedAt: checkedAt}, current, err
 		},
 	}
-	load := func(refresh bool) (*result, error) {
-		return loader.load(ctx, id, refresh, func(string) {})
+	load := func(mode loadMode) (*result, error) {
+		return loader.load(ctx, id, mode, func(string) {})
 	}
-	first, err := load(false)
+	first, err := load(loadOrAnalyze)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestSavedAnalysisSurvivesRestartAndRefresh(t *testing.T) {
 	t.Cleanup(func() { db.Close() })
 	loader.store = db
 	current = nil
-	reopened, err := load(false)
+	reopened, err := load(reopenSaved)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestSavedAnalysisSurvivesRestartAndRefresh(t *testing.T) {
 		t.Fatalf("unexpected reopened analysis: %+v", reopened.record)
 	}
 
-	unchanged, err := load(true)
+	unchanged, err := load(refreshAnalysis)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,17 +94,17 @@ func TestSavedAnalysisSurvivesRestartAndRefresh(t *testing.T) {
 		t.Fatalf("unchanged refresh did not reuse the payload: %+v", unchanged.record)
 	}
 	headTip = commits[1].Hash
-	if _, err := load(true); !errors.Is(err, offline) {
+	if _, err := load(refreshAnalysis); !errors.Is(err, offline) {
 		t.Fatalf("refresh should fail with clone error, got %v", err)
 	}
-	saved, err := load(false)
+	saved, err := load(loadOrAnalyze)
 	if err != nil || saved.record.Tip != commits[0].Hash || saved.history.Len() != 1 {
 		t.Fatalf("previous analysis should survive the failed refresh: %+v, %v", saved, err)
 	}
 
 	current = updated
 	checkedAt = time.Now().UTC()
-	result, err := load(true)
+	result, err := load(refreshAnalysis)
 	if err != nil {
 		t.Fatal(err)
 	}

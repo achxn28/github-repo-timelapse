@@ -28,6 +28,10 @@ paths:
                   type: boolean
                   default: false
                   description: Check the remote branch and tip before reusing a saved analysis.
+                savedOnly:
+                  type: boolean
+                  default: false
+                  description: Reopen a saved analysis using only SQLite. Mutually exclusive with refresh.
       responses:
         '202':
           description: Analysis accepted
@@ -50,6 +54,27 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+  /repositories/recent:
+    get:
+      operationId: listRecentRepositories
+      summary: List compatible saved analyses by last-checked time
+      responses:
+        '200':
+          description: Up to six saved repositories
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 6
+                items:
+                  type: object
+                  required: [repository, branch, tip, checkedAt]
+                  properties:
+                    repository: { type: string }
+                    branch: { type: string }
+                    tip: { type: string }
+                    checkedAt: { type: string, format: date-time }
+        '500': { $ref: '#/components/responses/Error' }
   /jobs/{job_id}:
     parameters:
       - name: job_id
