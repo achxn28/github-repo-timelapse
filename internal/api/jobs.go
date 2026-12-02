@@ -48,6 +48,7 @@ type service struct {
 	jobs       map[string]job
 	budget     jobBudget
 	stateSlots chan struct{}
+	hideRecent bool
 }
 
 func (s *service) start(id gitstore.Identifier, mode loadMode) (jobStatus, time.Duration, string) {

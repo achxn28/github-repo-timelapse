@@ -8,6 +8,13 @@ servers:
 security: []
 
 paths:
+  /healthz:
+    get:
+      operationId: healthCheck
+      summary: Check that the API is serving requests
+      responses:
+        '204':
+          description: API is ready to accept HTTP requests
   /repositories/analyze:
     post:
       operationId: startAnalysis
@@ -60,7 +67,7 @@ paths:
       summary: List compatible saved analyses by last-checked time
       responses:
         '200':
-          description: Up to six saved repositories
+          description: Up to six saved repositories. Shared instances may hide recent activity.
           content:
             application/json:
               schema:

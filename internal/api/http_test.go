@@ -59,6 +59,7 @@ func TestAnalysisEndpoints(t *testing.T) {
 		}
 	}, nil)
 	defer func() { cancel(); handler.Wait() }()
+	request(t, handler, "GET", "/healthz", "", "", 204)
 
 	const route = "/repositories/analyze"
 	const body = `{"repository":"https://github.com/Owner/Repo.git"}`
@@ -154,6 +155,11 @@ func TestRecentRepositoriesReopenSavedOnly(t *testing.T) {
 	if len(list) != 1 || list[0].Repository != "owner/repo" || list[0].Branch != "trunk" ||
 		list[0].Tip != record.Tip || !list[0].CheckedAt.Equal(checked) {
 		t.Fatalf("unexpected recent list: %+v", list)
+	}
+	shared := New(ctx, store, Options{HideRecent: true})
+	hidden := decode[[]storage.Summary](t, request(t, shared, "GET", "/repositories/recent", "", "", 200))
+	if hidden == nil || len(hidden) != 0 {
+		t.Fatalf("shared instance exposed recent analyses: %+v", hidden)
 	}
 
 	open := func(repository string) jobStatus {

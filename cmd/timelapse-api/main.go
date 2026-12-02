@@ -4,12 +4,13 @@ import (
 	"context"
 	"errors"
 	"flag"
-	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -20,11 +21,16 @@ import (
 
 func main() {
 	port := flag.Int("port", 8080, "local HTTP port")
+	bind := flag.String("bind", "127.0.0.1", "IP address the API listens on")
+	hideRecent := flag.Bool("hide-recent", false, "hide recent repository activity on shared instances")
 	interval := flag.Int("snapshot-interval", analysis.DefaultSnapshotInterval, "commits between snapshots (0 disables snapshots)")
 	database := flag.String("db", "", "path to the SQLite database (default: user config directory)")
 	flag.Parse()
 	if *port < 1 || *port > 65535 {
 		log.Fatal("port must be between 1 and 65535")
+	}
+	if net.ParseIP(*bind) == nil {
+		log.Fatal("bind must be an IP address")
 	}
 	if *interval < 0 {
 		log.Fatal("snapshot interval must be nonnegative")
@@ -43,9 +49,9 @@ func main() {
 		log.Fatalf("open analysis database: %v", err)
 	}
 	defer store.Close()
-	handler := api.New(ctx, *interval, store)
+	handler := api.New(ctx, store, api.Options{SnapshotInterval: *interval, HideRecent: *hideRecent})
 	server := &http.Server{
-		Addr: fmt.Sprintf("127.0.0.1:%d", *port), Handler: handler,
+		Addr: net.JoinHostPort(*bind, strconv.Itoa(*port)), Handler: handler,
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
 		WriteTimeout: 30 * time.Second, IdleTimeout: time.Minute,
 	}

@@ -21,12 +21,19 @@ type Server struct {
 	service *service
 }
 
-func New(ctx context.Context, snapshotInterval int, store *storage.Store) *Server {
+type Options struct {
+	SnapshotInterval int
+	HideRecent       bool
+}
+
+func New(ctx context.Context, store *storage.Store, options Options) *Server {
 	repositories := repositoryLoader{
-		store: store, snapshotInterval: snapshotInterval,
+		store: store, snapshotInterval: options.SnapshotInterval,
 		remoteHead: gitstore.RemoteHead, clone: cloneHistory,
 	}
-	return newHandler(ctx, repositories.load, store)
+	handler := newHandler(ctx, repositories.load, store)
+	handler.service.hideRecent = options.HideRecent
+	return handler
 }
 
 // Wait waits for analyses to clean up after the HTTP server has stopped.
@@ -41,6 +48,9 @@ func newHandler(ctx context.Context, load loader, store *storage.Store) *Server 
 		stateSlots: make(chan struct{}, 4),
 	}
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("POST /repositories/analyze", service.analyze)
 	mux.HandleFunc("GET /repositories/recent", service.recent)
 	mux.HandleFunc("GET /jobs/{job_id}", service.status)
@@ -116,6 +126,10 @@ func (s *service) analyze(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *service) recent(w http.ResponseWriter, r *http.Request) {
+	if s.hideRecent {
+		writeJSON(w, http.StatusOK, []storage.Summary{})
+		return
+	}
 	const limit = 6
 	repositories, err := s.store.Recent(r.Context(), limit)
 	if err != nil {
