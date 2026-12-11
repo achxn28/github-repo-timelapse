@@ -2,6 +2,8 @@
 
 GitHub Time-Lapse reconstructs the file tree at any commit along a public GitHub repository's default branch. You can inspect it in the browser or from the command line.
 
+[Watch the 28-second demo](docs/timeline-demo.webm?raw=true) to see mdBook’s history in the treemap and growing tree.
+
 For local production setup and persistent storage, see [Deployment](docs/deployment.md).
 
 ## Run the web app
