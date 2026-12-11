@@ -92,10 +92,12 @@ export default function Home() {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ repository, refresh, savedOnly: mode === "saved" }), signal,
       });
+      let pollDelay = 100;
       while (job.status === "running") {
         setStage(job.stage);
-        await new Promise((resolve) => setTimeout(resolve, 650));
+        await new Promise((resolve) => setTimeout(resolve, pollDelay));
         job = await api<Job>("/jobs/" + job.jobId, { signal });
+        pollDelay = Math.min(pollDelay * 2, 650);
       }
       if (!job.analysisId) throw new Error(job.error ?? "Analysis failed.");
       const result = await api<Repository>("/repositories/" + job.analysisId, { signal });

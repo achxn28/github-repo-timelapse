@@ -118,3 +118,33 @@ Three runs against `golang/example` at `7f05d217867b2af52b0a28c6d1c91df97e1b5b39
 | Median time to load a previously visited state | 212 ms | Under 1 ms |
 | Median interval between new states at 4× | 465 ms | 251 ms |
 | State requests for six first-time playback frames | 6 | 6 |
+
+### Browser benchmark
+
+One before-and-after run in headless Chromium on an Apple M4 used a production build, the real Go API on loopback, and a fresh SQLite database for each run. Times are in milliseconds.
+
+| Repository | First analysis, before → after | Saved open, before → after | First seek | Cached seek, median | Playback at 4×, median |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `octocat/hello-world` (2 commits) | 894 → 1,381 | 1,362 → 365 | 216 | 58 | 293 |
+| `rust-lang/mdBook` (1,531 commits) | 1,858 → 1,864 | 1,359 → 387 | 143 | 67 | 258 |
+
+The saved open uses a new browser page and submits the same repository against the warm SQLite cache. The first seek jumps from the latest commit to the oldest commit. Cached seeks alternate between those two commits. Submit and seek timings include browser input and paint. Playback measures the interval between loaded commit views, with one sample for Hello World and six for mdBook. First-analysis timings include a live GitHub clone and vary with network conditions.
+
+The job poll now starts at 100 ms and backs off to 650 ms. That cuts the delay when SQLite already has the analysis and preserves the previous polling interval for long-running jobs.
+
+To repeat the measurement, start the API in one terminal with an empty SQLite database.
+
+```sh
+go run ./cmd/timelapse-api -db "$(mktemp -d)/benchmark.sqlite"
+```
+
+In a second terminal, install Chromium and start the production web app.
+
+```sh
+npm --prefix web ci
+(cd web && npx playwright install chromium --only-shell)
+npm --prefix web run build
+npm --prefix web run start -- --hostname 127.0.0.1 --port 3183
+```
+
+Run `node web/e2e/measure.mjs` in a third terminal.
